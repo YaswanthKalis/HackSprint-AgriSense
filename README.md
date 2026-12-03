@@ -1,20 +1,30 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+<h1>🌱 AgriSense – AI-Based Agricultural Intelligence Platform</h1>
 
-# Run and deploy your AI Studio app
+<h3>Smarter Farming. Better Harvests.</h3>
 
-This contains everything you need to run your app locally.
+<p>
+  AgriSense is an AI-powered smart farming platform that combines IoT,
+  Artificial Intelligence, and Machine Learning to help farmers make
+  informed agricultural decisions.
+</p>
 
-View your app in AI Studio: https://ai.studio/apps/53195672-211d-4f05-b77f-f28bd3a7bdb4
+<p>
+  It monitors soil parameters such as NPK, pH, and moisture using
+  ESP32-connected sensors and provides intelligent crop recommendations,
+  soil health analysis, weather insights, plant disease detection,
+  market intelligence, and multilingual AI assistance.
+</p>
 
-## Run Locally
+<h3>Key Features</h3>
+<ul>
+  <li>IoT-Based Soil Monitoring</li>
+  <li>Intelligent Crop Recommendation</li>
+  <li>Soil Health Analysis</li>
+  <li>Weather Intelligence</li>
+  <li>Plant Disease Detection</li>
+  <li>Agricultural Market Intelligence</li>
+  <li>Multilingual AI Farm Assistant</li>
+</ul>
 
-**Prerequisites:**  Node.js
-
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+<h3>Tech Stack</h3>
+<p>React • TypeScript • Tailwind CSS • Gemini API • ESP32</p>
