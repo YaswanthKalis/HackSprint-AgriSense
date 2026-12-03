@@ -1,0 +1,72 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Manrope", "Noto Sans Tamil", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", "Noto Sans Tamil", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-forest: #245B36;
+  --color-forest-hover: #1D4A2C;
+  --color-leaf: #6B9B55;
+  --color-canvas: #F7F8F3;
+  --color-surface: #FFFFFF;
+  --color-charcoal: #27332A;
+  --color-muted: #778477;
+  --color-border: #E2E6DC;
+  --color-amber-warn: #E9A23B;
+  --color-red-danger: #D65B52;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    color: #27332A;
+    background-color: #F7F8F3;
+  }
+
+  html.dark {
+    color: #E7ECE7;
+    background-color: #0F1511;
+    color-scheme: dark;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media print {
+  body,
+  html,
+  html.dark {
+    background-color: #FFFFFF !important;
+    color: #000000 !important;
+  }
+
+  aside,
+  header,
+  .no-print {
+    display: none !important;
+  }
+
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+  }
+
+  .print-container {
+    box-shadow: none !important;
+    border: 1px solid #d1d5db !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    background-color: #FFFFFF !important;
+    color: #000000 !important;
+  }
+}

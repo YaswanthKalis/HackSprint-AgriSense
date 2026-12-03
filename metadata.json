@@ -1,0 +1,6 @@
+{
+  "name": "AgriSense – AI-Based Agricultural Intelligence Platform",
+  "description": "An integrated agricultural intelligence platform combining IoT soil monitoring, rule-based crop recommendations, weather insights, plant disease screening, market intelligence, and multilingual farmer assistance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
