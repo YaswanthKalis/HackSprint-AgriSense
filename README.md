@@ -1,4 +1,4 @@
-# 🌱 AI-Based Agricultural Intelligence Platform
+# 🌱 AI-Based Agricultural Intelligence Platform 🌱
 
 ## Problem Statement
 
