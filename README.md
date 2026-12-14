@@ -33,7 +33,7 @@ The platform aims to transform fragmented agricultural data into understandable 
 - **Backend (Proposed):** Python, FastAPI
 - **AI / Machine Learning:** Gemini API, scikit-learn, PyTorch, TensorFlow
 - **Computer Vision:** Pretrained models and lightweight CNN architectures
-- **Database (Proposed):** PostgreSQL or MongoDB
+- **Database (Proposed):** PostgreSQL
 - **Data Processing:** OCR for extracting information from soil-test reports
 - **External Data Sources:** Weather APIs, agricultural market data, and government information sources
 
