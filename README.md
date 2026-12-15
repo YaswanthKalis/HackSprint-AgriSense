@@ -44,6 +44,7 @@ The platform aims to transform fragmented agricultural data into understandable 
 - Git and GitHub
 - Vercel
 - Web Browser
+- Postman
 
 ## Team Members
 
