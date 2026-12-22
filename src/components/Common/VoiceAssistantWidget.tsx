@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useAgriSense } from '../../context/AgriSenseContext';
 import { REFERENCE_MARKET_PRICES, sourceLabelForReading } from '../../data/agrisenseData';
+import { buildLocalAssistantReply, parseJsonSafe } from '../../lib/apiClient';
 import { LANGUAGE_OPTIONS } from '../../i18n/translations';
 import {
   VOICE_SAMPLE_COMMANDS,
@@ -479,13 +480,33 @@ export const VoiceAssistantWidget: React.FC = () => {
               },
             }),
           });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.error || 'Could not process question');
-          addAssistantReply(data.reply, 'success');
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : 'Unable to answer right now.';
-          setErrorMsg(msg);
-          addAssistantReply(msg, 'error');
+          const data = await parseJsonSafe<any>(res);
+          const replyText =
+            res.ok && data?.reply
+              ? data.reply
+              : buildLocalAssistantReply(clean, lang, {
+                  location: activeFarm.location,
+                  has_soil_data: Boolean(latestReading),
+                  nitrogen: latestReading?.nitrogen,
+                  phosphorus: latestReading?.phosphorus,
+                  potassium: latestReading?.potassium,
+                  ph: latestReading?.ph,
+                  moisture: latestReading?.moisture,
+                  source_label: latestReading ? sourceLabelForReading(latestReading.source).label : undefined,
+                });
+          addAssistantReply(replyText, 'success');
+        } catch {
+          const fallback = buildLocalAssistantReply(clean, lang, {
+            location: activeFarm.location,
+            has_soil_data: Boolean(latestReading),
+            nitrogen: latestReading?.nitrogen,
+            phosphorus: latestReading?.phosphorus,
+            potassium: latestReading?.potassium,
+            ph: latestReading?.ph,
+            moisture: latestReading?.moisture,
+            source_label: latestReading ? sourceLabelForReading(latestReading.source).label : undefined,
+          });
+          addAssistantReply(fallback, 'success');
         } finally {
           setBusy(false);
         }

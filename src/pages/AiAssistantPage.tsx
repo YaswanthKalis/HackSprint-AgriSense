@@ -4,6 +4,7 @@ import { useAgriSense } from '../context/AgriSenseContext';
 import { sourceLabelForReading } from '../data/agrisenseData';
 import { LANGUAGE_OPTIONS, SOIL_TYPES_I18N, UI_COPY } from '../i18n/translations';
 import { VOICE_SAMPLE_COMMANDS, parseVoiceIntent, speakText, unlockAudioPlayback } from '../engine/voiceActionEngine';
+import { buildLocalAssistantReply, parseJsonSafe } from '../lib/apiClient';
 import { Language } from '../types/agrisense';
 
 interface ChatMessage {
@@ -163,10 +164,8 @@ export const AiAssistantPage: React.FC = () => {
         }),
       });
 
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'Assistant could not answer right now.');
-      } else {
+      const data = await parseJsonSafe<any>(res);
+      if (res.ok && data?.reply) {
         setMessages((prev) => [
           ...prev,
           {
@@ -178,9 +177,51 @@ export const AiAssistantPage: React.FC = () => {
           },
         ]);
         speakText(data.reply, lang, preferences.voiceReplyEnabled);
+      } else {
+        const fallbackReply = buildLocalAssistantReply(trimmed, lang, {
+          location: activeFarm.location,
+          has_soil_data: Boolean(latestReading),
+          nitrogen: latestReading?.nitrogen,
+          phosphorus: latestReading?.phosphorus,
+          potassium: latestReading?.potassium,
+          ph: latestReading?.ph,
+          moisture: latestReading?.moisture,
+          source_label: latestReading ? sourceLabelForReading(latestReading.source).label : undefined,
+        });
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `ast-${Date.now()}`,
+            role: 'assistant',
+            text: fallbackReply,
+            mode: 'DEMO_ASSISTANT',
+            timestamp: new Date().toISOString(),
+          },
+        ]);
+        speakText(fallbackReply, lang, preferences.voiceReplyEnabled);
       }
     } catch {
-      setError('Network error communicating with the assistant endpoint.');
+      const fallbackReply = buildLocalAssistantReply(trimmed, lang, {
+        location: activeFarm.location,
+        has_soil_data: Boolean(latestReading),
+        nitrogen: latestReading?.nitrogen,
+        phosphorus: latestReading?.phosphorus,
+        potassium: latestReading?.potassium,
+        ph: latestReading?.ph,
+        moisture: latestReading?.moisture,
+        source_label: latestReading ? sourceLabelForReading(latestReading.source).label : undefined,
+      });
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `ast-${Date.now()}`,
+          role: 'assistant',
+          text: fallbackReply,
+          mode: 'DEMO_ASSISTANT',
+          timestamp: new Date().toISOString(),
+        },
+      ]);
+      speakText(fallbackReply, lang, preferences.voiceReplyEnabled);
     } finally {
       setSending(false);
     }

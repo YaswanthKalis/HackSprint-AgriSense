@@ -18,6 +18,7 @@ import {
   WATER_REQ_I18N,
 } from '../i18n/translations';
 import { recommendCrops } from '../engine/cropRecommender';
+import { parseJsonSafe } from '../lib/apiClient';
 import { CropInputParams, CropRecommendation, SoilType } from '../types/agrisense';
 import { CropVisual } from '../components/Common/CropVisual';
 
@@ -177,8 +178,8 @@ export const CropRecommendationPage: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      if (res.ok) {
-        const data = await res.json();
+      const data = res.ok ? await parseJsonSafe<any>(res) : null;
+      if (data?.recommendations) {
         setResults(data.recommendations);
       } else {
         setResults(recommendCrops(payload, 5));

@@ -10,6 +10,7 @@ import {
 import { useAgriSense } from '../context/AgriSenseContext';
 import { UI_COPY } from '../i18n/translations';
 import { DiseaseResult } from '../types/agrisense';
+import { buildDemoDiseaseResult, parseJsonSafe } from '../lib/apiClient';
 
 const SAMPLE_LEAF_URL = '/src/assets/images/leaf_sample_blight_1796295529142.jpg';
 
@@ -87,10 +88,8 @@ export const DiseaseDetectionPage: React.FC = () => {
           cropHint,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'Analysis failed.');
-      } else {
+      const data = await parseJsonSafe<any>(res);
+      if (res.ok && data?.predicted_disease) {
         setResult({
           ...data,
           image_preview: imagePreview || '',
@@ -114,9 +113,22 @@ export const DiseaseDetectionPage: React.FC = () => {
               ? 'Gemini Vision மூலம் ஆரம்பகட்ட ஆய்வு செய்யப்பட்டது.'
               : 'மாதிரி பரிசோதனை முறையில் முடிக்கப்பட்டது.',
         });
+      } else if (data?.error) {
+        setError(data.error);
+      } else {
+        const fallback = buildDemoDiseaseResult(lang, cropHint, imagePreview || '');
+        setResult(fallback);
+        addActivity({
+          type: 'analysis',
+          title: `Leaf inspection: ${fallback.predicted_disease}`,
+          title_ta: `இலைப் பரிசோதனை: ${fallback.predicted_disease}`,
+          detail: 'Completed using offline Demo Screening Flow.',
+          detail_ta: 'மாதிரி பரிசோதனை முறையில் முடிக்கப்பட்டது.',
+        });
       }
     } catch {
-      setError('Network error while contacting the analysis endpoint.');
+      const fallback = buildDemoDiseaseResult(lang, cropHint, imagePreview || '');
+      setResult(fallback);
     } finally {
       setAnalyzing(false);
     }

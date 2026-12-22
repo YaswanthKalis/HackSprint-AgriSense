@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useAgriSense } from '../../context/AgriSenseContext';
 import { SoilOcrResult } from '../../types/agrisense';
+import { parseJsonSafe } from '../../lib/apiClient';
 
 export const SoilReportOcrPanel: React.FC<{ onApplied?: () => void }> = ({ onApplied }) => {
   const { activeFarm, applySoilOcrReading, setActivePage } = useAgriSense();
@@ -49,8 +50,8 @@ export const SoilReportOcrPanel: React.FC<{ onApplied?: () => void }> = ({ onApp
           locationHint: activeFarm.district || activeFarm.location,
         }),
       });
-      if (res.ok) {
-        const data = await res.json();
+      const data = res.ok ? await parseJsonSafe<any>(res) : null;
+      if (data?.result) {
         setResult(data.result);
       } else {
         throw new Error('fallback');

@@ -16,6 +16,7 @@ import {
   DEFAULT_SCHEME_PROFILE,
 } from '../data/agrisenseExtendedData';
 import { recommendCrops } from '../engine/cropRecommender';
+import { fetchWeatherDirect, parseJsonSafe } from '../lib/apiClient';
 import {
   ActivityLog,
   AlertItem,
@@ -328,7 +329,7 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // Check backend health
   useEffect(() => {
     fetch('/api/health')
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => (res.ok ? parseJsonSafe<any>(res) : null))
       .then((data) => {
         if (data) {
           setSystemHealth({
@@ -529,15 +530,30 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }));
 
       try {
-        const res = await fetch(`/api/weather?location=${encodeURIComponent(targetLocation)}`);
-        const data = await res.json();
-        if (!res.ok || data.source !== 'LIVE_OPEN_METEO') {
+        let data: any = null;
+        try {
+          const res = await fetch(`/api/weather?location=${encodeURIComponent(targetLocation)}`);
+          if (res.ok) {
+            data = await parseJsonSafe<any>(res);
+          }
+        } catch {
+          data = null;
+        }
+
+        // Direct browser fallback to Open-Meteo when running on static hosting (e.g. Vercel)
+        if (!data || data.source !== 'LIVE_OPEN_METEO') {
+          data = await fetchWeatherDirect(targetLocation);
+        }
+
+        if (!data || data.source !== 'LIVE_OPEN_METEO') {
           setWeatherByFarm((prev) => ({
             ...prev,
             [farmId]: {
               ...EMPTY_WEATHER(farmId, targetLocation),
               status: 'unavailable',
-              error: data.error || 'Weather data is currently unavailable for this location.',
+              error:
+                data?.error ||
+                `Could not find live weather for "${targetLocation}". Try entering your district or nearest town (for example, "Namakkal, Tamil Nadu").`,
             },
           }));
           return;

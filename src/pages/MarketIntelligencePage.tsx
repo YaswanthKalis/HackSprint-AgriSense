@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { useAgriSense } from '../context/AgriSenseContext';
 import { REFERENCE_MARKET_PRICES } from '../data/agrisenseData';
+import { parseJsonSafe } from '../lib/apiClient';
 import { CROP_NAMES_I18N, UI_COPY } from '../i18n/translations';
 import { MarketPriceEntry } from '../types/agrisense';
 
@@ -157,8 +158,8 @@ export const MarketIntelligencePage: React.FC = () => {
       const res = await fetch(
         `/api/market/prices?state=${encodeURIComponent(activeFarm.state || 'Tamil Nadu')}&district=${encodeURIComponent(district)}`
       );
-      const data = await res.json();
-      if (data.live && Array.isArray(data.records) && data.records.length > 0) {
+      const data = res.ok ? await parseJsonSafe<any>(res) : null;
+      if (data?.live && Array.isArray(data.records) && data.records.length > 0) {
         setLiveRecords(data.records);
         setLiveStatus('live');
         setLiveMessage(data.message);
@@ -166,7 +167,7 @@ export const MarketIntelligencePage: React.FC = () => {
         setLiveRecords([]);
         setLiveStatus('unavailable');
         setLiveMessage(
-          data.message ||
+          data?.message ||
             'Live mandi API feed is not connected. Showing clearly labeled reference historical data and your recorded local prices.'
         );
       }
