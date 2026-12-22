@@ -3,7 +3,7 @@ import { ChevronDown, Globe, MessageSquare, Mic, Send, Sprout } from 'lucide-rea
 import { useAgriSense } from '../context/AgriSenseContext';
 import { sourceLabelForReading } from '../data/agrisenseData';
 import { LANGUAGE_OPTIONS, SOIL_TYPES_I18N, UI_COPY } from '../i18n/translations';
-import { VOICE_SAMPLE_COMMANDS, parseVoiceIntent, speakText } from '../engine/voiceActionEngine';
+import { VOICE_SAMPLE_COMMANDS, parseVoiceIntent, speakText, unlockAudioPlayback } from '../engine/voiceActionEngine';
 import { Language } from '../types/agrisense';
 
 interface ChatMessage {
@@ -90,6 +90,7 @@ export const AiAssistantPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const sendMessage = async (textToSend: string) => {
+    unlockAudioPlayback();
     const trimmed = textToSend.trim();
     if (!trimmed || sending) return;
 

@@ -19,6 +19,7 @@ import {
   parseVoiceIntent,
   speakText,
   stopSpeaking,
+  unlockAudioPlayback,
 } from '../../engine/voiceActionEngine';
 import { EquipmentListing, Language } from '../../types/agrisense';
 
@@ -162,6 +163,7 @@ export const VoiceAssistantWidget: React.FC = () => {
   };
 
   const executeCommand = async (rawText: string) => {
+    unlockAudioPlayback();
     const clean = rawText.trim();
     if (!clean) return;
     setErrorMsg(null);
@@ -492,6 +494,7 @@ export const VoiceAssistantWidget: React.FC = () => {
   };
 
   const startListening = () => {
+    unlockAudioPlayback();
     setErrorMsg(null);
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRec) {

@@ -230,6 +230,29 @@ export const VOICE_SAMPLE_COMMANDS: Record<Language, string[]> = {
 
 let currentAudio: HTMLAudioElement | null = null;
 
+// Warm up browser voices list early
+if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+  window.speechSynthesis.getVoices();
+  window.speechSynthesis.onvoiceschanged = () => {
+    window.speechSynthesis.getVoices();
+  };
+}
+
+// Call synchronously inside click/submit handlers so async TTS audio.play() is never blocked by autoplay policy
+export function unlockAudioPlayback() {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!currentAudio) {
+      currentAudio = new Audio();
+    }
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.resume();
+    }
+  } catch {
+    // ignore
+  }
+}
+
 function splitForTts(text: string, maxLen = 180): string[] {
   const cleaned = text.replace(/\s+/g, ' ').trim();
   if (!cleaned) return [];
@@ -254,13 +277,14 @@ async function playServerTts(text: string, lang: Language): Promise<boolean> {
     if (chunks.length === 0) return false;
     if (currentAudio) {
       currentAudio.pause();
-      currentAudio = null;
+    } else {
+      currentAudio = new Audio();
     }
 
     for (const chunk of chunks) {
       const url = `/api/tts?lang=${encodeURIComponent(lang)}&text=${encodeURIComponent(chunk)}`;
-      const audio = new Audio(url);
-      currentAudio = audio;
+      const audio = currentAudio;
+      audio.src = url;
       await new Promise<void>((resolve, reject) => {
         audio.onended = () => resolve();
         audio.onerror = () => reject(new Error('Audio playback failed'));
@@ -276,7 +300,6 @@ async function playServerTts(text: string, lang: Language): Promise<boolean> {
 export function stopSpeaking() {
   if (currentAudio) {
     currentAudio.pause();
-    currentAudio = null;
   }
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
@@ -284,6 +307,31 @@ export function stopSpeaking() {
     } catch {
       // ignore
     }
+  }
+}
+
+function speakNative(text: string, langCode: string, matchedVoice?: SpeechSynthesisVoice) {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    window.setTimeout(() => {
+      try {
+        window.speechSynthesis.resume();
+        const utter = new SpeechSynthesisUtterance(text);
+        if (matchedVoice) {
+          utter.voice = matchedVoice;
+          utter.lang = matchedVoice.lang;
+        } else {
+          utter.lang = langCode;
+        }
+        utter.rate = 0.96;
+        window.speechSynthesis.speak(utter);
+      } catch {
+        // ignore
+      }
+    }, 50);
+  } catch {
+    // ignore
   }
 }
 
@@ -301,7 +349,7 @@ export function speakText(text: string, lang: Language, enabled = true) {
   };
   const targetCode = codeMap[lang] || 'en-IN';
 
-  // Check if browser actually has a native voice for this language
+  // For regional Indian languages, prefer our server TTS first if available, or native voice when present
   const voices =
     'speechSynthesis' in window ? window.speechSynthesis.getVoices() : [];
   const matchedVoice = voices.find(
@@ -311,30 +359,15 @@ export function speakText(text: string, lang: Language, enabled = true) {
       v.lang.toLowerCase() === lang.toLowerCase()
   );
 
-  if (matchedVoice && 'speechSynthesis' in window) {
-    try {
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.voice = matchedVoice;
-      utter.lang = matchedVoice.lang;
-      utter.rate = 0.96;
-      window.speechSynthesis.speak(utter);
-      return;
-    } catch {
-      // fall through to server TTS
-    }
+  if (matchedVoice && lang === 'en') {
+    speakNative(text, targetCode, matchedVoice);
+    return;
   }
 
-  // Fallback to server TTS proxy so Tamil, Hindi, Telugu, Kannada, Malayalam always speak even without OS voice packs
+  // Try server TTS first for reliable pronunciation across Tamil, Hindi, Telugu, Kannada, Malayalam
   void playServerTts(text, lang).then((ok) => {
-    if (!ok && 'speechSynthesis' in window) {
-      try {
-        const utter = new SpeechSynthesisUtterance(text);
-        utter.lang = targetCode;
-        utter.rate = 0.96;
-        window.speechSynthesis.speak(utter);
-      } catch {
-        // ignore
-      }
+    if (!ok) {
+      speakNative(text, targetCode, matchedVoice);
     }
   });
 }
