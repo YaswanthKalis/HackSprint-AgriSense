@@ -13,6 +13,9 @@ import {
   AlertCircle,
   MapPin,
   LogOut,
+  Database,
+  Play,
+  Pause,
 } from 'lucide-react';
 import { useAgriSense } from '../../context/AgriSenseContext';
 import { CROP_NAMES_I18N, LANGUAGE_OPTIONS, NAV_LABELS, UI_COPY } from '../../i18n/translations';
@@ -39,6 +42,11 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenMobileMenu }) => {
     setGlobalSearchQuery,
     session,
     signOut,
+    supabaseStatus,
+    isSyncing,
+    autoSimEnabled,
+    toggleAutoSim,
+    setSettingsTargetTab,
   } = useAgriSense();
 
   const lang = preferences.language;
@@ -114,7 +122,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenMobileMenu }) => {
   }, [globalSearchQuery, lang]);
 
   return (
-    <header className="sticky top-0 z-30 bg-white dark:bg-[#141C17] border-b border-[#E2E6DC] dark:border-[#26332A] px-4 sm:px-6 h-16 flex items-center justify-between gap-3 print:hidden">
+    <header className="sticky top-0 z-30 bg-white/88 dark:bg-[#111914]/88 backdrop-blur-md border-b border-[#E0E5DA] dark:border-[#223027] px-4 sm:px-6 h-16 flex items-center justify-between gap-3 print:hidden">
       {/* Left: Mobile Menu + Current Page Title */}
       <div className="flex items-center gap-3 min-w-0">
         <button
@@ -136,7 +144,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenMobileMenu }) => {
       {/* Right: Search + Farm Selector + Theme Toggle + Language + Notifications + Profile */}
       <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
         {/* Global Search */}
-        <div ref={searchRef} className="relative hidden xl:block w-56">
+        <div ref={searchRef} className="relative hidden xl:block w-52">
           <Search className="w-4 h-4 text-[#778477] dark:text-[#96A596] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
@@ -147,10 +155,10 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenMobileMenu }) => {
               setSearchOpen(true);
             }}
             placeholder={copy.searchPlaceholder}
-            className="w-full pl-9 pr-3 py-1.5 text-sm bg-[#F7F8F3] dark:bg-[#1B251E] border border-[#E2E6DC] dark:border-[#2A382E] rounded-md text-[#27332A] dark:text-[#EDF2ED] placeholder:text-[#778477] dark:placeholder:text-[#8E9D8E] focus:outline-none focus:border-[#245B36] dark:focus:border-[#6B9B55]"
+            className="w-full pl-9 pr-3 py-1.5 text-xs bg-[#F3F5F0] dark:bg-[#1A241D] border border-[#E0E5DA] dark:border-[#28372D] rounded-lg text-[#1F2B22] dark:text-[#EDF2ED] placeholder:text-[#778477] focus:outline-none focus:border-[#1E5231] dark:focus:border-[#6B9B55]"
           />
           {searchOpen && searchResults.length > 0 && (
-            <div className="absolute left-0 right-0 mt-1.5 bg-white dark:bg-[#161E19] border border-[#E2E6DC] dark:border-[#2A382E] rounded-md shadow-lg py-1 z-40">
+            <div className="absolute left-0 right-0 mt-1.5 bg-white dark:bg-[#161E19] border border-[#E0E5DA] dark:border-[#2A382E] rounded-lg shadow-xl py-1 z-40">
               {searchResults.map((item, idx) => (
                 <button
                   key={`${item.page}-${idx}`}
@@ -160,10 +168,10 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenMobileMenu }) => {
                     setSearchOpen(false);
                     setGlobalSearchQuery('');
                   }}
-                  className="w-full px-3 py-2 text-left text-sm hover:bg-[#F7F8F3] dark:hover:bg-[#1F2A23] flex items-center justify-between gap-2"
+                  className="w-full px-3 py-2 text-left text-xs hover:bg-[#F3F5F0] dark:hover:bg-[#1F2A23] flex items-center justify-between gap-2"
                 >
-                  <span className="text-[#27332A] dark:text-[#EDF2ED] truncate">{item.label}</span>
-                  <span className="text-xs text-[#778477] dark:text-[#96A596] shrink-0">
+                  <span className="text-[#1F2B22] dark:text-[#EDF2ED] truncate font-medium">{item.label}</span>
+                  <span className="text-[10px] text-[#778477] shrink-0">
                     {item.category}
                   </span>
                 </button>
@@ -171,6 +179,54 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenMobileMenu }) => {
             </div>
           )}
         </div>
+
+        {/* Live Auto-Simulation Toggle Pill */}
+        <button
+          type="button"
+          onClick={toggleAutoSim}
+          title={autoSimEnabled ? 'Pause Live ESP32 Simulation Stream' : 'Start Live ESP32 Simulation Stream'}
+          className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-all shrink-0 ${
+            autoSimEnabled
+              ? 'bg-[#1E5231] border-[#1E5231] text-white shadow-sm'
+              : 'bg-[#F3F5F0] dark:bg-[#1A241D] border-[#E0E5DA] dark:border-[#28372D] text-[#1F2B22] dark:text-[#D5DFD5] hover:border-[#1E5231]'
+          }`}
+        >
+          {autoSimEnabled ? (
+            <>
+              <span className="w-1.5 h-1.5 rounded-full bg-[#6EE79A] live-dot" />
+              <Pause className="w-3 h-3" />
+              <span>Sim Live</span>
+            </>
+          ) : (
+            <>
+              <Play className="w-3 h-3 text-[#1E5231] dark:text-[#7CD397]" />
+              <span>Auto-Sim</span>
+            </>
+          )}
+        </button>
+
+        {/* Supabase Status Pill */}
+        <button
+          type="button"
+          onClick={() => {
+            setSettingsTargetTab('supabase');
+            setActivePage('settings');
+          }}
+          title="Configure Supabase Cloud Sync"
+          className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-all shrink-0 ${
+            supabaseStatus === 'connected'
+              ? 'bg-[#1E5231]/8 dark:bg-[#2D7A49]/20 border-[#1E5231]/30 text-[#1E5231] dark:text-[#84E1A2]'
+              : 'bg-[#F3F5F0] dark:bg-[#1A241D] border-[#E0E5DA] dark:border-[#28372D] text-[#667568] dark:text-[#9AA89C] hover:border-[#D99026]'
+          }`}
+        >
+          <Database className={`w-3.5 h-3.5 ${isSyncing ? 'animate-pulse' : ''}`} />
+          <span>{supabaseStatus === 'connected' ? 'Supabase' : 'Local DB'}</span>
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${
+              supabaseStatus === 'connected' ? 'bg-[#2D7A49] live-dot' : 'bg-[#D99026]'
+            }`}
+          />
+        </button>
 
         {/* Farm Selection Dropdown */}
         <div className="relative">

@@ -3,14 +3,23 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowRight,
+  CalendarDays,
   CloudRain,
   CloudSun,
+  Database,
   Droplets,
+  FileScan,
   Info,
+  Landmark,
   MapPin,
+  Pause,
+  Play,
   RefreshCw,
+  Sparkles,
   Sun,
   Thermometer,
+  Tractor,
+  Users,
   Wind,
 } from 'lucide-react';
 import { useAgriSense } from '../context/AgriSenseContext';
@@ -28,6 +37,13 @@ export const OverviewPage: React.FC = () => {
     activeFarm,
     latestReading,
     simulateNewReading,
+    autoSimEnabled,
+    toggleAutoSim,
+    autoSimIntervalSec,
+    simTickCount,
+    supabaseStatus,
+    lastSyncedAt,
+    setSettingsTargetTab,
     weather,
     alerts,
     activities,
@@ -114,83 +130,121 @@ export const OverviewPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* A. Welcome Section */}
-      <section className="bg-white dark:bg-[#161E19] border border-[#E2E6DC] dark:border-[#26332A] rounded-lg p-5 sm:p-6">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
-          <div className="flex items-start gap-4">
-            <img
-              src="/src/assets/images/crop_groundnut_1796295527858.jpg"
-              alt={activeFarm.farm_name}
-              referrerPolicy="no-referrer"
-              className="hidden sm:block w-20 h-20 rounded-md object-cover border border-[#E2E6DC] dark:border-[#26332A] shrink-0"
-            />
-            <div>
-              <div className="text-xs font-semibold text-[#245B36] dark:text-[#7BB466] mb-1">
-                {copy.demoBanner}
-              </div>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#27332A] dark:text-[#F0F4F0] tracking-tight">
-                {copy.goodMorning}
-              </h2>
-              <p className="text-sm text-[#778477] dark:text-[#96A596] mt-1">
-                {copy.dashboardSubtitle}
-              </p>
+      {/* A. Executive Command Center Hero */}
+      <section className="relative overflow-hidden rounded-2xl border border-[#1B4A2B]/30 bg-gradient-to-br from-[#163D24] via-[#1E5231] to-[#122D1B] text-white p-6 sm:p-7 shadow-md">
+        <img
+          src="/src/assets/images/crop_groundnut_1796295527858.jpg"
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 w-full h-full object-cover opacity-[0.14] mix-blend-luminosity pointer-events-none"
+        />
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
+          <div className="space-y-2 max-w-2xl">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 backdrop-blur-sm border border-white/20 text-[#D8F5DF]">
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    supabaseStatus === 'connected' ? 'bg-[#6EE79A] live-dot' : 'bg-[#FCD34D]'
+                  }`}
+                />
+                {supabaseStatus === 'connected'
+                  ? `Supabase Live${lastSyncedAt ? ` · ${new Date(lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}`
+                  : 'Local Demo Storage'}
+              </span>
+              {autoSimEnabled && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#2D7A49]/80 border border-[#6EE79A]/40 text-white">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#6EE79A] live-dot" />
+                  Auto-Stream {autoSimIntervalSec}s · {simTickCount} ticks
+                </span>
+              )}
             </div>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
+              {copy.goodMorning}
+            </h2>
+            <p className="text-sm text-[#D6E6D9] leading-relaxed">
+              {copy.dashboardSubtitle}
+            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
               type="button"
-              onClick={simulateNewReading}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-md bg-[#245B36] text-white hover:bg-[#1D4A2C] transition-colors whitespace-nowrap shrink-0"
+              onClick={() => simulateNewReading(false)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-lg bg-white text-[#1E5231] hover:bg-[#F3F7F2] shadow-sm transition-colors whitespace-nowrap"
             >
               <RefreshCw className="w-4 h-4" />
               <span>{copy.simulateReading}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleAutoSim}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                autoSimEnabled
+                  ? 'bg-[#D99026] border-[#F0B452] text-[#1D1302] hover:bg-[#C6811E]'
+                  : 'bg-white/12 border-white/25 text-white hover:bg-white/20 backdrop-blur-sm'
+              }`}
+            >
+              {autoSimEnabled ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+              <span>{autoSimEnabled ? 'Pause Stream' : 'Auto-Stream'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsTargetTab('supabase');
+                setActivePage('settings');
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs sm:text-sm font-medium rounded-lg bg-white/10 border border-white/20 text-white hover:bg-white/20 backdrop-blur-sm whitespace-nowrap"
+            >
+              <Database className="w-4 h-4 text-[#8CE6A8]" />
+              <span>Cloud DB</span>
             </button>
           </div>
         </div>
 
         {/* Farm Metadata Strip */}
-        <div className="mt-5 pt-4 border-t border-[#E2E6DC] dark:border-[#26332A] grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
+        <div className="relative z-10 mt-6 pt-4 border-t border-white/15 grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
           <div>
-            <div className="text-xs text-[#778477] dark:text-[#96A596]">{copy.farmLocation}</div>
-            <div className="font-semibold text-[#27332A] dark:text-[#F0F4F0] mt-0.5 truncate">
+            <div className="text-[11px] text-[#B7CEBC]">{copy.farmLocation}</div>
+            <div className="font-semibold text-white mt-0.5 truncate">
               {activeFarm.farm_name}
             </div>
-            <div className="text-xs text-[#778477] dark:text-[#96A596] flex items-center gap-1 mt-0.5 truncate">
+            <div className="text-xs text-[#C7DACB] flex items-center gap-1 mt-0.5 truncate">
               <MapPin className="w-3 h-3 shrink-0" />
               <span className="truncate">{activeFarm.location}</span>
             </div>
           </div>
 
           <div>
-            <div className="text-xs text-[#778477] dark:text-[#96A596]">{copy.farmArea}</div>
-            <div className="font-semibold text-[#27332A] dark:text-[#F0F4F0] mt-0.5 tabular-nums">
+            <div className="text-[11px] text-[#B7CEBC]">{copy.farmArea}</div>
+            <div className="font-semibold text-white mt-0.5 tabular-nums">
               {formatArea(activeFarm.area_acres)}
             </div>
-            <div className="text-xs text-[#778477] dark:text-[#96A596] mt-0.5">
+            <div className="text-xs text-[#C7DACB] mt-0.5">
               {SOIL_TYPES_I18N[activeFarm.soil_type]?.[lang] || activeFarm.soil_type}
             </div>
           </div>
 
           <div>
-            <div className="text-xs text-[#778477] dark:text-[#96A596]">{copy.lastUpdated}</div>
-            <div className="font-mono font-semibold text-[#27332A] dark:text-[#F0F4F0] mt-0.5 tabular-nums">
+            <div className="text-[11px] text-[#B7CEBC]">{copy.lastUpdated}</div>
+            <div className="font-mono font-semibold text-white mt-0.5 tabular-nums">
               {lastTime}
             </div>
-            <div className="text-xs text-[#778477] dark:text-[#96A596] mt-0.5">
+            <div className="text-xs text-[#C7DACB] mt-0.5 font-mono">
               {activeFarm.device_id}
             </div>
           </div>
 
           <div>
-            <div className="text-xs text-[#778477] dark:text-[#96A596]">{copy.sensorStatus}</div>
-            <div className="font-semibold text-[#245B36] dark:text-[#7BB466] mt-0.5">
+            <div className="text-[11px] text-[#B7CEBC]">Telemetry &amp; Storage</div>
+            <div className="font-semibold text-[#8CE6A8] mt-0.5">
               {latestReading.source === 'HARDWARE_ESP32'
                 ? copy.hardwareConnected
-                : copy.simulatedConnected}
+                : 'ESP32 Demo Active'}
             </div>
-            <div className="text-xs text-[#778477] dark:text-[#96A596] mt-0.5">
-              {latestReading.source === 'HARDWARE_ESP32' ? 'Live Hardware' : 'ESP32 Demo Feed'}
+            <div className="text-xs text-[#C7DACB] mt-0.5">
+              {simTickCount > 0 ? `${simTickCount} simulated ticks logged` : 'Ready for live stream'}
             </div>
           </div>
         </div>
@@ -198,62 +252,152 @@ export const OverviewPage: React.FC = () => {
 
       {/* B. Farm Overview 4 Metrics */}
       <section aria-label="Key Soil Metrics" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-[#161E19] border border-[#E2E6DC] dark:border-[#26332A] rounded-lg p-5">
-          <div className="flex items-center justify-between text-xs text-[#778477] dark:text-[#96A596]">
+        <div className="agri-card agri-card-interactive p-5">
+          <div className="flex items-center justify-between text-xs font-medium text-[#667568] dark:text-[#96A596]">
             <span>{copy.soilMoisture}</span>
-            <Droplets className="w-4 h-4 text-[#245B36] dark:text-[#7BB466]" />
+            <span className="w-8 h-8 rounded-lg bg-[#2B6E8C]/10 flex items-center justify-center">
+              <Droplets className="w-4 h-4 text-[#2B6E8C] dark:text-[#7EC4E0]" />
+            </span>
           </div>
-          <div className="mt-2 font-mono text-2xl font-semibold text-[#27332A] dark:text-[#F0F4F0] tabular-nums">
+          <div className="mt-2 font-mono text-3xl font-bold text-[#1F2B22] dark:text-[#F0F4F0] tabular-nums">
             {latestReading.moisture}%
           </div>
           <div className="mt-2 flex items-center justify-between text-xs">
-            <span className={`font-medium ${moistureStatus.color}`}>{moistureStatus.label}</span>
+            <span className={`font-semibold ${moistureStatus.color}`}>{moistureStatus.label}</span>
             <span className="text-[#778477] dark:text-[#8E9D8E]">{copy.demoDataTag}</span>
           </div>
         </div>
 
-        <div className="bg-white dark:bg-[#161E19] border border-[#E2E6DC] dark:border-[#26332A] rounded-lg p-5">
-          <div className="flex items-center justify-between text-xs text-[#778477] dark:text-[#96A596]">
+        <div className="agri-card agri-card-interactive p-5">
+          <div className="flex items-center justify-between text-xs font-medium text-[#667568] dark:text-[#96A596]">
             <span>{copy.soilPh}</span>
-            <span className="font-mono text-[11px]">pH</span>
+            <span className="w-8 h-8 rounded-lg bg-[#1E5231]/10 flex items-center justify-center font-mono text-[11px] font-bold text-[#1E5231] dark:text-[#7CD397]">
+              pH
+            </span>
           </div>
-          <div className="mt-2 font-mono text-2xl font-semibold text-[#27332A] dark:text-[#F0F4F0] tabular-nums">
+          <div className="mt-2 font-mono text-3xl font-bold text-[#1F2B22] dark:text-[#F0F4F0] tabular-nums">
             {latestReading.ph.toFixed(1)}
           </div>
           <div className="mt-2 flex items-center justify-between text-xs">
-            <span className={`font-medium ${phStatus.color}`}>{phStatus.label}</span>
+            <span className={`font-semibold ${phStatus.color}`}>{phStatus.label}</span>
             <span className="text-[#778477] dark:text-[#8E9D8E]">{copy.demoDataTag}</span>
           </div>
         </div>
 
-        <div className="bg-white dark:bg-[#161E19] border border-[#E2E6DC] dark:border-[#26332A] rounded-lg p-5">
-          <div className="flex items-center justify-between text-xs text-[#778477] dark:text-[#96A596]">
+        <div className="agri-card agri-card-interactive p-5">
+          <div className="flex items-center justify-between text-xs font-medium text-[#667568] dark:text-[#96A596]">
             <span>{copy.nitrogen}</span>
-            <span className="font-mono text-[11px]">mg/kg</span>
+            <span className="w-8 h-8 rounded-lg bg-[#6B9B55]/15 flex items-center justify-center font-mono text-[10px] font-bold text-[#3B6B28] dark:text-[#96CE7B]">
+              N
+            </span>
           </div>
-          <div className="mt-2 font-mono text-2xl font-semibold text-[#27332A] dark:text-[#F0F4F0] tabular-nums">
+          <div className="mt-2 font-mono text-3xl font-bold text-[#1F2B22] dark:text-[#F0F4F0] tabular-nums">
             {latestReading.nitrogen}{' '}
-            <span className="text-sm font-normal text-[#778477] dark:text-[#96A596]">mg/kg</span>
+            <span className="text-xs font-normal text-[#778477]">mg/kg</span>
           </div>
           <div className="mt-2 flex items-center justify-between text-xs">
-            <span className={`font-medium ${nStatus.color}`}>{nStatus.label}</span>
+            <span className={`font-semibold ${nStatus.color}`}>{nStatus.label}</span>
             <span className="text-[#778477] dark:text-[#8E9D8E]">{copy.demoDataTag}</span>
           </div>
         </div>
 
-        <div className="bg-white dark:bg-[#161E19] border border-[#E2E6DC] dark:border-[#26332A] rounded-lg p-5">
-          <div className="flex items-center justify-between text-xs text-[#778477] dark:text-[#96A596]">
+        <div className="agri-card agri-card-interactive p-5">
+          <div className="flex items-center justify-between text-xs font-medium text-[#667568] dark:text-[#96A596]">
             <span>{copy.soilTemp}</span>
-            <Thermometer className="w-4 h-4 text-[#6B9B55]" />
+            <span className="w-8 h-8 rounded-lg bg-[#D99026]/12 flex items-center justify-center">
+              <Thermometer className="w-4 h-4 text-[#D99026]" />
+            </span>
           </div>
-          <div className="mt-2 font-mono text-2xl font-semibold text-[#27332A] dark:text-[#F0F4F0] tabular-nums">
+          <div className="mt-2 font-mono text-3xl font-bold text-[#1F2B22] dark:text-[#F0F4F0] tabular-nums">
             {formatTemp(latestReading.temperature)}
           </div>
           <div className="mt-2 flex items-center justify-between text-xs">
-            <span className={`font-medium ${tempStatus.color}`}>{tempStatus.label}</span>
+            <span className={`font-semibold ${tempStatus.color}`}>{tempStatus.label}</span>
             <span className="text-[#778477] dark:text-[#8E9D8E]">{copy.demoDataTag}</span>
           </div>
         </div>
+      </section>
+
+      {/* B2. Unified Agricultural Intelligence Quick-Launch Hub */}
+      <section aria-label="Integrated Platform Modules" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {[
+          {
+            page: 'equipment' as const,
+            title: 'Equipment Renting',
+            sub: 'Tractors, drones, rotavators & harvesters synced to crop stages',
+            tag: 'NEW',
+            icon: Tractor,
+            accent: 'bg-[#245B36]/10 text-[#245B36] dark:text-[#89C474]',
+          },
+          {
+            page: 'forum' as const,
+            title: 'Farmer Community Forum',
+            sub: 'District, state & global peer Q&A, weather & mandi discussions',
+            tag: 'NEW',
+            icon: Users,
+            accent: 'bg-[#2B6E8C]/10 text-[#2B6E8C] dark:text-[#7EC4E0]',
+          },
+          {
+            page: 'yield' as const,
+            title: 'AI Yield & Harvest Window',
+            sub: 'Output range, revenue estimate & safest dry harvest days',
+            tag: 'HIGHLIGHT',
+            icon: Sparkles,
+            accent: 'bg-[#E9A23B]/15 text-[#9A6311] dark:text-[#F5C065]',
+          },
+          {
+            page: 'calendar' as const,
+            title: 'Dynamic Crop Calendar',
+            sub: 'Weather-adaptive sowing → irrigation → nutrient → harvest plan',
+            tag: 'ADAPTIVE',
+            icon: CalendarDays,
+            accent: 'bg-[#6B9B55]/15 text-[#3B6B28] dark:text-[#96CE7B]',
+          },
+          {
+            page: 'schemes' as const,
+            title: 'Govt Scheme Navigator',
+            sub: 'Eligibility-matched PM-KISAN, PMFBY, PMKSY, SMAM & state portals',
+            tag: 'MATCHED',
+            icon: Landmark,
+            accent: 'bg-[#5A5F8A]/12 text-[#454A75] dark:text-[#B3B8E3]',
+          },
+          {
+            page: 'soil' as const,
+            title: 'Soil Report OCR',
+            sub: 'Extract NPK, pH, EC & OC from printed Soil Health Cards',
+            tag: 'NO IoT NEEDED',
+            icon: FileScan,
+            accent: 'bg-[#B85D3B]/12 text-[#9B492A] dark:text-[#E59B7E]',
+          },
+        ].map((mod) => (
+          <button
+            key={mod.title}
+            type="button"
+            onClick={() => setActivePage(mod.page)}
+            className="text-left agri-card agri-card-interactive p-4 flex items-start gap-3.5 group"
+          >
+            <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${mod.accent}`}>
+              <mod.icon className="w-5 h-5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-display font-bold text-sm text-[#1F2B22] dark:text-[#F0F4F0] group-hover:text-[#1E5231] dark:group-hover:text-[#89C474]">
+                  {mod.title}
+                </span>
+                <span className="text-[9px] font-bold tracking-wider px-1.5 py-0.5 rounded bg-[#F3F5F0] dark:bg-[#1E2A22] border border-[#E0E5DA] dark:border-[#2A382E] text-[#667568] dark:text-[#96A596] shrink-0">
+                  {mod.tag}
+                </span>
+              </div>
+              <p className="text-xs text-[#667568] dark:text-[#96A596] mt-1 leading-snug">
+                {mod.sub}
+              </p>
+              <div className="mt-2 text-[11px] font-semibold text-[#1E5231] dark:text-[#7CD397] inline-flex items-center gap-1 opacity-80 group-hover:opacity-100">
+                <span>Open module</span>
+                <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
+              </div>
+            </div>
+          </button>
+        ))}
       </section>
 
       {/* C. Soil Health Summary & E. Weather Overview */}

@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useAgriSense } from '../context/AgriSenseContext';
 import { UI_COPY } from '../i18n/translations';
+import { SoilReportOcrPanel } from '../components/Common/SoilReportOcrPanel';
 
 export const SoilMonitoringPage: React.FC = () => {
   const {
@@ -179,7 +180,7 @@ export const SoilMonitoringPage: React.FC = () => {
 
           <button
             type="button"
-            onClick={simulateNewReading}
+            onClick={() => simulateNewReading(false)}
             className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-md bg-[#245B36] text-white hover:bg-[#1D4A2C] transition-colors whitespace-nowrap shrink-0"
           >
             <RefreshCw className="w-4 h-4" />
@@ -197,6 +198,8 @@ export const SoilMonitoringPage: React.FC = () => {
           <pre className="font-mono text-xs overflow-x-auto leading-relaxed">{samplePayload}</pre>
         </section>
       )}
+
+      <SoilReportOcrPanel />
 
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {parameters.map((param) => (

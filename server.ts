@@ -1,8 +1,11 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
+dotenv.config({ path: '.env.local' });
+dotenv.config();
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { recommendCrops } from './src/engine/cropRecommender.ts';
 import type { CropInputParams, SensorReading } from './src/types/agrisense.ts';
 
@@ -26,6 +29,26 @@ function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
+// Server-side Supabase client (supports ESP32 hardware & OCR persistence)
+function getServerSupabase(): SupabaseClient | null {
+  const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+  const key = (
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    ''
+  ).trim();
+  if (
+    !url ||
+    !key ||
+    url.includes('YOUR_PROJECT_REF') ||
+    key.includes('YOUR_SUPABASE_ANON_KEY')
+  ) {
+    return null;
+  }
+  return createClient(url, key, { auth: { persistSession: false } });
+}
+
 // In-memory store for prototype ESP32 ingestion + simulation verification
 const hardwareReadingsStore = new Map<string, SensorReading[]>();
 
@@ -40,9 +63,11 @@ async function startServer() {
   // Health & integration status endpoint (never returns secrets)
   app.get('/api/health', (_req, res) => {
     const geminiConfigured = Boolean(getGeminiClient());
+    const supabaseConfigured = Boolean(getServerSupabase());
     res.json({
       status: 'ok',
       geminiConfigured,
+      supabaseConfigured,
       weatherApiConfigured: false,
       marketApiConfigured: false,
       hardwareIngestReady: true,
@@ -50,8 +75,8 @@ async function startServer() {
     });
   });
 
-  // Real ESP32 hardware ingestion endpoint for future microcontroller integration
-  app.post('/api/sensors/ingest', (req, res) => {
+  // Real ESP32 hardware ingestion endpoint (persists to Supabase when configured!)
+  app.post('/api/sensors/ingest', async (req, res) => {
     const body = req.body ?? {};
     const device_id = typeof body.device_id === 'string' ? body.device_id.trim().slice(0, 64) : '';
     const farm_id = typeof body.farm_id === 'string' ? body.farm_id.trim().slice(0, 64) : '';
@@ -88,13 +113,37 @@ async function startServer() {
     const existing = hardwareReadingsStore.get(farm_id) ?? [];
     hardwareReadingsStore.set(farm_id, [reading, ...existing].slice(0, 50));
 
-    return res.status(201).json({ reading });
+    let persistedToSupabase = false;
+    const sb = getServerSupabase();
+    if (sb) {
+      const { error } = await sb.from('sensor_readings').insert(reading);
+      persistedToSupabase = !error;
+    }
+
+    return res.status(201).json({ reading, persistedToSupabase });
   });
 
-  app.get('/api/sensors/:farmId/hardware', (req, res) => {
+  app.get('/api/sensors/:farmId/hardware', async (req, res) => {
     const farmId = String(req.params.farmId || '').slice(0, 64);
-    res.json({
+    const sb = getServerSupabase();
+    if (sb) {
+      const { data, error } = await sb
+        .from('sensor_readings')
+        .select('*')
+        .eq('farm_id', farmId)
+        .order('timestamp', { ascending: false })
+        .limit(50);
+      if (!error && data) {
+        return res.json({
+          farm_id: farmId,
+          source: 'supabase',
+          readings: data,
+        });
+      }
+    }
+    return res.json({
       farm_id: farmId,
+      source: 'memory',
       readings: hardwareReadingsStore.get(farmId) ?? [],
     });
   });
@@ -141,6 +190,118 @@ async function startServer() {
       engine_type: 'RULE_BASED_PROTOTYPE',
       recommendations,
     });
+  });
+
+  // Soil Report OCR endpoint (uses Gemini Vision when configured; honest demo extraction otherwise)
+  app.post('/api/soil/ocr', async (req, res) => {
+    const { imageBase64, mimeType, filename, soilTypeHint } = req.body ?? {};
+    const validSoils = [
+      'Red Loam',
+      'Alluvial Clay Loam',
+      'Black Cotton Soil',
+      'Sandy Loam',
+      'Laterite Loam',
+    ];
+    const fallbackSoil = validSoils.includes(soilTypeHint) ? soilTypeHint : 'Red Loam';
+    const ai = getGeminiClient();
+
+    if (!ai || !imageBase64 || typeof imageBase64 !== 'string') {
+      return res.json({
+        result: {
+          id: `ocr-demo-${Date.now()}`,
+          filename: typeof filename === 'string' ? filename.slice(0, 120) : 'soil-report.jpg',
+          extracted_at: new Date().toISOString(),
+          mode: 'DEMO_OCR',
+          lab_name: 'District Soil Testing Lab, Erode (Demo Sample Card)',
+          sample_id: 'SHC-TN-ERD-2026-418',
+          nitrogen: 68,
+          phosphorus: 41,
+          potassium: 132,
+          ph: 6.6,
+          moisture: 44,
+          ec: 0.34,
+          organic_carbon: 0.62,
+          soil_texture: fallbackSoil,
+          confidence_note:
+            'Demo OCR Flow: Sample values extracted for prototype verification. Connect GEMINI_API_KEY or a Tesseract pipeline for live printed Soil Health Cards.',
+          raw_summary:
+            'pH: 6.6 | EC: 0.34 dS/m | OC: 0.62% | N: 68 mg/kg | P: 41 mg/kg | K: 132 mg/kg',
+        },
+      });
+    }
+
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: {
+          parts: [
+            { inlineData: { mimeType: mimeType || 'image/jpeg', data: imageBase64 } },
+            {
+              text: 'Extract soil test values from this Soil Health Card / lab report image as JSON. If a value is missing, provide reasonable defaults clearly noted in confidence_note.',
+            },
+          ],
+        },
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              lab_name: { type: Type.STRING },
+              sample_id: { type: Type.STRING },
+              nitrogen: { type: Type.NUMBER },
+              phosphorus: { type: Type.NUMBER },
+              potassium: { type: Type.NUMBER },
+              ph: { type: Type.NUMBER },
+              ec: { type: Type.NUMBER },
+              organic_carbon: { type: Type.NUMBER },
+              raw_summary: { type: Type.STRING },
+            },
+          },
+        },
+      });
+      const parsed = JSON.parse((response.text ?? '{}').trim());
+      return res.json({
+        result: {
+          id: `ocr-gemini-${Date.now()}`,
+          filename: typeof filename === 'string' ? filename.slice(0, 120) : 'soil-report.jpg',
+          extracted_at: new Date().toISOString(),
+          mode: 'GEMINI_VISION',
+          lab_name: parsed.lab_name || 'Uploaded Soil Lab Report',
+          sample_id: parsed.sample_id || 'OCR-SCAN',
+          nitrogen: Math.max(0, Math.min(400, Number(parsed.nitrogen) || 64)),
+          phosphorus: Math.max(0, Math.min(200, Number(parsed.phosphorus) || 38)),
+          potassium: Math.max(0, Math.min(600, Number(parsed.potassium) || 128)),
+          ph: Math.max(3, Math.min(10, Number(parsed.ph) || 6.5)),
+          moisture: 44,
+          ec: Number(parsed.ec) || 0.35,
+          organic_carbon: Number(parsed.organic_carbon) || 0.6,
+          soil_texture: fallbackSoil,
+          confidence_note: 'Extracted with Gemini Vision OCR. Verify numeric readings against your printed Soil Health Card.',
+          raw_summary: parsed.raw_summary || 'Extracted via Gemini Vision OCR',
+        },
+      });
+    } catch {
+      return res.json({
+        result: {
+          id: `ocr-fallback-${Date.now()}`,
+          filename: typeof filename === 'string' ? filename.slice(0, 120) : 'soil-report.jpg',
+          extracted_at: new Date().toISOString(),
+          mode: 'DEMO_OCR',
+          lab_name: 'District Soil Testing Lab (Demo Fallback)',
+          sample_id: 'SHC-TN-DEMO-418',
+          nitrogen: 68,
+          phosphorus: 41,
+          potassium: 132,
+          ph: 6.6,
+          moisture: 44,
+          ec: 0.34,
+          organic_carbon: 0.62,
+          soil_texture: fallbackSoil,
+          confidence_note: 'Vision OCR unavailable; displaying demo extracted sample values.',
+          raw_summary: 'pH: 6.6 | EC: 0.34 dS/m | OC: 0.62% | N: 68 | P: 41 | K: 132',
+        },
+      });
+    }
   });
 
   // Plant Disease Detection endpoint (uses Gemini multimodal when configured; transparent demo flow otherwise)
@@ -417,8 +578,14 @@ async function startServer() {
           reply = `Demo Assistant (${farmName}): Your current Potassium (K) reading is ${k} mg/kg. Low potassium weakens stem strength, reduces drought resilience, and often appears as yellowing or scorching along older leaf margins. Confirm exact dosage with a lab soil test before applying MOP or organic wood-ash compost.`;
         } else if (lower.includes('disease') || lower.includes('leaf') || lower.includes('spot')) {
           reply = `Demo Assistant (${farmName}): To check common crop diseases, inspect the undersides of older leaves for concentric rings, powdery patches, or mosaic yellowing early in the morning. You can upload a leaf photo on the Disease Detection page to run a guided symptom check.`;
+        } else if (lower.includes('rent') || lower.includes('tractor') || lower.includes('drone') || lower.includes('harvester') || lower.includes('equip')) {
+          reply = `Demo Assistant (${farmName}): Open the Equipment Renting module to browse nearby tractors, rotavators, seed drills, spraying drones, irrigation pumps, and harvesters synced to your crop stages. Rainy forecast days automatically display weather advisories on drone and harvest bookings.`;
+        } else if (lower.includes('scheme') || lower.includes('subsid') || lower.includes('kisan') || lower.includes('gov')) {
+          reply = `Demo Assistant (${farmName}): Open Govt Schemes to match your land size, state, farmer category, and irrigation source against PM-KISAN, PMFBY, Soil Health Card, PMKSY-PDMC, SMAM, KCC, and state programs with required document checklists.`;
+        } else if (lower.includes('yield') || lower.includes('harvest') || lower.includes('calendar')) {
+          reply = `Demo Assistant (${farmName}): Open Yield & Harvest AI for projected output range, revenue estimate, and optimal dry harvest days—or open Crop Calendar to view weather-adaptive stages synced directly to machinery rentals.`;
         } else {
-          reply = `Demo Assistant (${farmName}): I am tracking your active field context (${soilType}, pH ${ph}, Moisture ${moisture}%, N ${n} mg/kg, K ${k} mg/kg). Ask about suitable crops, irrigation timing, potassium or nitrogen management, or leaf symptoms. Note: Gemini API key is not configured, so this is a clearly labeled Demo Assistant response.`;
+          reply = `Demo Assistant (${farmName}): I am tracking your active field context (${soilType}, pH ${ph}, Moisture ${moisture}%, N ${n} mg/kg, K ${k} mg/kg). Ask about suitable crops, irrigation timing, potassium, leaf symptoms, equipment rentals, schemes, or yield estimates. Note: Gemini API key is not configured, so this is a clearly labeled Demo Assistant response.`;
         }
       }
 

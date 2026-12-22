@@ -3,11 +3,15 @@ import {
   ArrowRight,
   ChevronDown,
   Cpu,
+  Database,
   Globe,
   Moon,
+  ShieldCheck,
   Sprout,
   Sun,
+  Tractor,
   UserCheck,
+  Users,
   Wheat,
 } from 'lucide-react';
 import { useAgriSense } from '../context/AgriSenseContext';
@@ -24,6 +28,7 @@ export const LoginPage: React.FC = () => {
     preferences,
     setLanguage,
     toggleTheme,
+    supabaseStatus,
   } = useAgriSense();
 
   const lang = preferences.language;
@@ -56,30 +61,25 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F8F3] dark:bg-[#0F1511] text-[#27332A] dark:text-[#E7ECE7] flex flex-col lg:flex-row">
-      {/* Left Visual Showcase Column */}
-      <div className="relative lg:w-7/12 min-h-[280px] lg:min-h-screen overflow-hidden flex flex-col justify-between">
+    <div className="min-h-screen bg-[#F3F5F0] dark:bg-[#0C120E] text-[#1F2B22] dark:text-[#E7ECE7] flex flex-col lg:flex-row">
+      {/* Left Editorial Hero Showcase Column */}
+      <div className="relative lg:w-[58%] min-h-[340px] lg:min-h-screen overflow-hidden flex flex-col justify-between">
         <img
           src="/src/assets/images/crop_paddy_1796295527876.jpg"
           alt="South Indian rice paddy agricultural field at sunrise"
           referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover"
+          className="absolute inset-0 w-full h-full object-cover scale-[1.01]"
         />
         <div
-          className="absolute inset-0 bg-gradient-to-t from-[#0D1710]/95 via-[#0D1710]/60 to-[#0D1710]/35"
+          className="absolute inset-0 bg-gradient-to-t from-[#0A140D]/95 via-[#0E1E14]/55 to-[#0A140D]/35"
           aria-hidden="true"
         />
 
         {/* Brand Header on Image */}
-        <div className="relative z-10 p-6 sm:p-10 flex items-center justify-between">
+        <div className="relative z-10 p-6 sm:p-10 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-md bg-[#245B36] border border-white/15 flex items-center justify-center shrink-0">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                className="w-5 h-5 text-white"
-                aria-hidden="true"
-              >
+            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#2D7A49] to-[#174026] border border-white/20 shadow-lg flex items-center justify-center shrink-0">
+              <svg viewBox="0 0 24 24" fill="none" className="w-6 h-6 text-white" aria-hidden="true">
                 <path
                   d="M12 21V11M12 11C12 6.5 16 4 20 4C20 8.5 17 11 12 11ZM12 14C12 10 8.5 7.5 4.5 7.5C4.5 11.5 7.5 14 12 14Z"
                   stroke="currentColor"
@@ -90,71 +90,83 @@ export const LoginPage: React.FC = () => {
               </svg>
             </div>
             <div>
-              <div className="font-display font-bold text-xl text-white tracking-tight leading-none">
+              <div className="font-display font-bold text-2xl text-white tracking-tight leading-none">
                 AgriSense
               </div>
-              <div className="text-xs text-[#D5E2D5] mt-1">{copy.tagline}</div>
+              <div className="text-xs text-[#C7E2C2] mt-1 font-medium tracking-wide">
+                AI Agricultural Intelligence Platform
+              </div>
             </div>
+          </div>
+
+          <div className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/12 backdrop-blur-md border border-white/20 text-xs text-white font-medium">
+            <span
+              className={`w-2 h-2 rounded-full ${
+                supabaseStatus === 'connected' ? 'bg-[#6EE79A] live-dot' : 'bg-[#FCD34D]'
+              }`}
+            />
+            <span>
+              {supabaseStatus === 'connected' ? 'Supabase Cloud Ready' : 'Cloud & Demo Mode'}
+            </span>
           </div>
         </div>
 
-        {/* Bottom Editorial Messaging */}
+        {/* Bottom Editorial Messaging + Glassmorphic Feature Grid */}
         <div className="relative z-10 p-6 sm:p-10 max-w-2xl space-y-6">
-          <div>
-            <div className="text-xs font-medium text-[#A9CFA0] tracking-wide">
-              {copy.demoBanner}
+          <div className="space-y-3">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#2D7A49]/40 border border-[#6EE79A]/35 backdrop-blur-md text-[11px] font-semibold text-[#D6F5DD] tracking-wide">
+              <Sprout className="w-3.5 h-3.5" />
+              <span>FROM AGRICULTURAL DATA TO CONTEXT-AWARE INTELLIGENCE</span>
             </div>
-            <h1 className="font-display text-3xl sm:text-4xl font-bold text-white mt-2 leading-tight">
-              {copy.tagline}
+            <h1 className="font-display text-3xl sm:text-5xl font-bold text-white leading-[1.1] tracking-tight">
+              Smarter Farming. Better Harvests.
             </h1>
-            <p className="text-sm text-[#D6DFD6] mt-3 leading-relaxed max-w-xl">
-              {copy.dashboardSubtitle}
+            <p className="text-sm sm:text-base text-[#D7E2D7] leading-relaxed max-w-xl">
+              Unified IoT soil telemetry, dynamic crop calendars, yield prediction, Soil Report OCR, government schemes, machinery rental, and a regional farmer community — persisted cleanly in Supabase.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-white/15">
-            <div className="flex items-start gap-2.5">
-              <Cpu className="w-4 h-4 text-[#A9CFA0] shrink-0 mt-0.5" />
-              <div>
-                <div className="text-xs font-semibold text-white">ESP32 Telemetry</div>
-                <div className="text-[11px] text-[#C8D3C8] mt-0.5">
-                  Demo feed & live ingest endpoint
-                </div>
+          {/* Glassmorphic Feature Highlights */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {[
+              { icon: Database, title: 'Supabase Sync', sub: 'Realtime Postgres' },
+              { icon: Tractor, title: 'Machinery Rent', sub: 'Stage-synced booking' },
+              { icon: Users, title: 'Farmer Forum', sub: 'District & global' },
+              { icon: Wheat, title: 'Yield & OCR', sub: 'Explainable AI' },
+            ].map(({ icon: Icon, title, sub }) => (
+              <div
+                key={title}
+                className="p-3 rounded-xl bg-white/10 backdrop-blur-md border border-white/15 space-y-1"
+              >
+                <Icon className="w-4 h-4 text-[#8CE6A8]" />
+                <div className="text-xs font-bold text-white">{title}</div>
+                <div className="text-[10px] text-[#C8DACB]">{sub}</div>
               </div>
-            </div>
-            <div className="flex items-start gap-2.5">
-              <Wheat className="w-4 h-4 text-[#A9CFA0] shrink-0 mt-0.5" />
-              <div>
-                <div className="text-xs font-semibold text-white">Crop Suitability</div>
-                <div className="text-[11px] text-[#C8D3C8] mt-0.5">
-                  Explainable rule-based scoring
-                </div>
-              </div>
-            </div>
-            <div className="flex items-start gap-2.5">
-              <Sprout className="w-4 h-4 text-[#A9CFA0] shrink-0 mt-0.5" />
-              <div>
-                <div className="text-xs font-semibold text-white">Multilingual UI</div>
-                <div className="text-[11px] text-[#C8D3C8] mt-0.5">
-                  English · தமிழ் · हिन्दी · తెలుగు
-                </div>
-              </div>
-            </div>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4 pt-3 border-t border-white/15 text-[11px] text-[#C5D6C7]">
+            <span className="inline-flex items-center gap-1.5">
+              <Cpu className="w-3.5 h-3.5 text-[#8CE6A8]" /> ESP32 Telemetry + Auto-Simulation
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#8CE6A8]" /> English · தமிழ் · हिन्दी · తెలుగు
+            </span>
           </div>
         </div>
       </div>
 
       {/* Right Sign-In & Guest Access Column */}
-      <div className="lg:w-5/12 flex flex-col justify-between p-6 sm:p-10 bg-white dark:bg-[#141C17] border-t lg:border-t-0 lg:border-l border-[#E2E6DC] dark:border-[#253229]">
-        {/* Top Utility Controls: Language + Theme Toggle */}
+      <div className="lg:w-[42%] flex flex-col justify-between p-6 sm:p-10 bg-white dark:bg-[#111914] border-t lg:border-t-0 lg:border-l border-[#E0E5DA] dark:border-[#223027]">
+        {/* Top Utility Controls */}
         <div className="flex items-center justify-end gap-2.5">
           <div className="relative flex items-center">
-            <Globe className="w-3.5 h-3.5 text-[#778477] dark:text-[#96A596] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Globe className="w-3.5 h-3.5 text-[#667568] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <select
               aria-label={copy.languageLabel}
               value={lang}
               onChange={(e) => setLanguage(e.target.value as Language)}
-              className="appearance-none bg-[#F7F8F3] dark:bg-[#1B251E] border border-[#E2E6DC] dark:border-[#2A382E] rounded-md pl-8 pr-7 py-1.5 text-xs font-medium text-[#27332A] dark:text-[#EDF2ED] hover:border-[#245B36] dark:hover:border-[#6B9B55] focus:outline-none focus:border-[#245B36] cursor-pointer"
+              className="appearance-none bg-[#F3F5F0] dark:bg-[#1A241D] border border-[#E0E5DA] dark:border-[#28372D] rounded-lg pl-8 pr-7 py-1.5 text-xs font-medium text-[#1F2B22] dark:text-[#EDF2ED] focus:outline-none focus:border-[#1E5231]"
             >
               {LANGUAGE_OPTIONS.map((opt) => (
                 <option key={opt.code} value={opt.code}>
@@ -162,16 +174,16 @@ export const LoginPage: React.FC = () => {
                 </option>
               ))}
             </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[#778477] dark:text-[#96A596] absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <ChevronDown className="w-3.5 h-3.5 text-[#667568] absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
 
           <button
             type="button"
             onClick={toggleTheme}
             aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#E2E6DC] dark:border-[#2A382E] bg-[#F7F8F3] dark:bg-[#1B251E] text-xs font-medium text-[#27332A] dark:text-[#E7ECE7] hover:border-[#245B36] dark:hover:border-[#6B9B55] transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E0E5DA] dark:border-[#28372D] bg-[#F3F5F0] dark:bg-[#1A241D] text-xs font-medium text-[#1F2B22] dark:text-[#E7ECE7] hover:border-[#1E5231]"
           >
-            {isDark ? <Sun className="w-3.5 h-3.5 text-[#E9A23B]" /> : <Moon className="w-3.5 h-3.5 text-[#245B36]" />}
+            {isDark ? <Sun className="w-3.5 h-3.5 text-[#E9A23B]" /> : <Moon className="w-3.5 h-3.5 text-[#1E5231]" />}
             <span>{isDark ? 'Light' : 'Dark'}</span>
           </button>
         </div>
@@ -179,34 +191,32 @@ export const LoginPage: React.FC = () => {
         {/* Center Auth Form */}
         <div className="my-auto py-8 max-w-md w-full mx-auto space-y-6">
           <div>
-            <div className="text-xs font-semibold text-[#245B36] dark:text-[#7BB466]">
-              {copy.demoDataTag}
+            <div className="text-xs font-bold uppercase tracking-wider text-[#1E5231] dark:text-[#7CD397]">
+              HackSprint · Team 106 Workspace
             </div>
-            <h2 className="font-display text-2xl font-bold text-[#27332A] dark:text-[#F0F4F0] mt-1">
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#1F2B22] dark:text-[#F0F4F0] mt-1">
               {copy.loginTitle}
             </h2>
-            <p className="text-sm text-[#778477] dark:text-[#9AA89A] mt-1.5">
+            <p className="text-sm text-[#667568] dark:text-[#96A596] mt-1.5">
               {copy.loginSubtitle}
             </p>
           </div>
 
           {/* 1-Click Guest Mode Card */}
-          <div className="p-4 rounded-lg bg-[#F7F8F3] dark:bg-[#1B251E] border border-[#E2E6DC] dark:border-[#2A382E] space-y-3">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="text-sm font-semibold text-[#27332A] dark:text-[#F0F4F0]">
-                  {copy.guestCardTitle}
-                </div>
-                <p className="text-xs text-[#778477] dark:text-[#9AA89A] mt-0.5">
-                  {copy.guestCardDesc}
-                </p>
+          <div className="p-5 rounded-xl bg-gradient-to-br from-[#F4F7F1] to-[#ECF2E7] dark:from-[#16211A] dark:to-[#131C16] border border-[#D4DFCD] dark:border-[#27382D] space-y-3.5">
+            <div>
+              <div className="text-sm font-bold text-[#1F2B22] dark:text-[#F0F4F0]">
+                {copy.guestCardTitle}
               </div>
+              <p className="text-xs text-[#556458] dark:text-[#9AA89C] mt-0.5 leading-relaxed">
+                Explore all 14 modules immediately — including Equipment Renting, Community Forum, Supabase Cloud Sync & Live Simulation.
+              </p>
             </div>
 
             <button
               type="button"
               onClick={handleGuestAccess}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-md bg-[#245B36] hover:bg-[#1D4A2C] text-white transition-colors"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold rounded-lg bg-gradient-to-r from-[#1E5231] to-[#2D7A49] hover:from-[#174026] hover:to-[#24633B] text-white shadow-sm transition-all"
             >
               <span>{copy.continueGuestBtn}</span>
               <ArrowRight className="w-4 h-4" />
@@ -215,17 +225,15 @@ export const LoginPage: React.FC = () => {
 
           {/* Divider */}
           <div className="relative flex items-center">
-            <div className="flex-grow border-t border-[#E2E6DC] dark:border-[#2A382E]" />
-            <span className="px-3 text-xs text-[#778477] dark:text-[#9AA89A]">
-              {copy.orFarmerDivider}
-            </span>
-            <div className="flex-grow border-t border-[#E2E6DC] dark:border-[#2A382E]" />
+            <div className="flex-grow border-t border-[#E0E5DA] dark:border-[#26342B]" />
+            <span className="px-3 text-xs text-[#778477]">{copy.orFarmerDivider}</span>
+            <div className="flex-grow border-t border-[#E0E5DA] dark:border-[#26342B]" />
           </div>
 
           {/* Local Prototype Farmer Sign-In Form */}
           <form onSubmit={handleFarmerLogin} className="space-y-4">
             <label className="block">
-              <span className="text-xs font-medium text-[#778477] dark:text-[#9AA89A]">
+              <span className="text-xs font-medium text-[#5A695C] dark:text-[#9AA89C]">
                 {copy.farmerNameLabel}
               </span>
               <input
@@ -233,12 +241,12 @@ export const LoginPage: React.FC = () => {
                 value={farmerName}
                 onChange={(e) => setFarmerName(e.target.value)}
                 placeholder="e.g., Karthikeyan S."
-                className="mt-1 w-full px-3.5 py-2.5 text-sm bg-[#F7F8F3] dark:bg-[#1B251E] border border-[#E2E6DC] dark:border-[#2A382E] rounded-md text-[#27332A] dark:text-[#F0F4F0] focus:outline-none focus:border-[#245B36] dark:focus:border-[#6B9B55]"
+                className="mt-1 w-full px-3.5 py-2.5 text-sm bg-[#F3F5F0] dark:bg-[#1A241D] border border-[#E0E5DA] dark:border-[#28372D] rounded-lg text-[#1F2B22] dark:text-[#F0F4F0] focus:outline-none focus:border-[#1E5231]"
               />
             </label>
 
             <label className="block">
-              <span className="text-xs font-medium text-[#778477] dark:text-[#9AA89A]">
+              <span className="text-xs font-medium text-[#5A695C] dark:text-[#9AA89C]">
                 {copy.emailOptionalLabel}
               </span>
               <input
@@ -246,18 +254,18 @@ export const LoginPage: React.FC = () => {
                 value={farmerEmail}
                 onChange={(e) => setFarmerEmail(e.target.value)}
                 placeholder="farmer@example.com"
-                className="mt-1 w-full px-3.5 py-2.5 text-sm bg-[#F7F8F3] dark:bg-[#1B251E] border border-[#E2E6DC] dark:border-[#2A382E] rounded-md text-[#27332A] dark:text-[#F0F4F0] focus:outline-none focus:border-[#245B36] dark:focus:border-[#6B9B55]"
+                className="mt-1 w-full px-3.5 py-2.5 text-sm bg-[#F3F5F0] dark:bg-[#1A241D] border border-[#E0E5DA] dark:border-[#28372D] rounded-lg text-[#1F2B22] dark:text-[#F0F4F0] focus:outline-none focus:border-[#1E5231]"
               />
             </label>
 
             <label className="block">
-              <span className="text-xs font-medium text-[#778477] dark:text-[#9AA89A]">
+              <span className="text-xs font-medium text-[#5A695C] dark:text-[#9AA89C]">
                 {copy.startingPlotLabel}
               </span>
               <select
                 value={selectedFarm}
                 onChange={(e) => setSelectedFarm(e.target.value)}
-                className="mt-1 w-full px-3.5 py-2.5 text-sm bg-[#F7F8F3] dark:bg-[#1B251E] border border-[#E2E6DC] dark:border-[#2A382E] rounded-md text-[#27332A] dark:text-[#F0F4F0] focus:outline-none focus:border-[#245B36] dark:focus:border-[#6B9B55]"
+                className="mt-1 w-full px-3.5 py-2.5 text-sm bg-[#F3F5F0] dark:bg-[#1A241D] border border-[#E0E5DA] dark:border-[#28372D] rounded-lg text-[#1F2B22] dark:text-[#F0F4F0] focus:outline-none focus:border-[#1E5231]"
               >
                 {farms.map((f) => (
                   <option key={f.farm_id} value={f.farm_id}>
@@ -267,13 +275,11 @@ export const LoginPage: React.FC = () => {
               </select>
             </label>
 
-            {formError && (
-              <div className="text-xs text-[#D65B52]">{formError}</div>
-            )}
+            {formError && <div className="text-xs text-[#D04F47]">{formError}</div>}
 
             <button
               type="submit"
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium rounded-md border border-[#245B36] dark:border-[#6B9B55] text-[#245B36] dark:text-[#A9CFA0] hover:bg-[#245B36]/10 dark:hover:bg-[#6B9B55]/15 transition-colors"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-lg border border-[#1E5231] dark:border-[#5B9E6A] text-[#1E5231] dark:text-[#A9CFA0] hover:bg-[#1E5231]/8 transition-colors"
             >
               <UserCheck className="w-4 h-4" />
               <span>{copy.signInWorkspaceBtn}</span>
@@ -281,9 +287,9 @@ export const LoginPage: React.FC = () => {
           </form>
         </div>
 
-        {/* Honest Prototype Footnote */}
-        <div className="pt-4 border-t border-[#E2E6DC] dark:border-[#253229] text-[11px] text-[#778477] dark:text-[#8E9D8E]">
-          {copy.loginFootnote}
+        {/* Footer */}
+        <div className="pt-4 border-t border-[#E0E5DA] dark:border-[#223027] text-[11px] text-[#778477]">
+          Configure Supabase credentials anytime inside Settings → Supabase Cloud & Sync to persist all farm data & live simulations.
         </div>
       </div>
     </div>

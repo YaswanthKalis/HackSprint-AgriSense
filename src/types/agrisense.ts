@@ -4,9 +4,14 @@ export type NavPage =
   | 'overview'
   | 'soil'
   | 'crops'
+  | 'calendar'
+  | 'yield'
   | 'weather'
   | 'disease'
   | 'market'
+  | 'schemes'
+  | 'equipment'
+  | 'forum'
   | 'assistant'
   | 'reports'
   | 'settings';
@@ -204,4 +209,154 @@ export interface AppPreferences {
   moistureAlertThreshold: number;
   enableWeatherAlerts: boolean;
   enableSoilAlerts: boolean;
+}
+
+export type CropStageId =
+  | 'land_prep'
+  | 'sowing'
+  | 'irrigation'
+  | 'nutrient'
+  | 'disease_watch'
+  | 'harvest';
+
+export type EquipmentCategory =
+  | 'tractor'
+  | 'rotavator'
+  | 'seeder'
+  | 'sprayer_drone'
+  | 'irrigation'
+  | 'harvester';
+
+export interface EquipmentListing {
+  id: string;
+  name: string;
+  name_ta: string;
+  category: EquipmentCategory;
+  stage_tags: CropStageId[];
+  district: string;
+  town: string;
+  distance_km: number;
+  owner_name: string;
+  owner_verified: boolean;
+  phone_masked: string;
+  hourly_rate: number;
+  daily_rate: number;
+  operator_rate_per_day: number;
+  operator_included: boolean;
+  power_hp?: number;
+  specs: string[];
+  description: string;
+  rating: number;
+  trips_completed: number;
+  availability_status: 'available' | 'limited' | 'booked';
+  image_url: string;
+  source: 'DEMO_DATA' | 'USER_LISTED';
+  booked_days_offset: number[]; // offsets from today (0..13) that are already booked
+}
+
+export interface EquipmentBookingRequest {
+  id: string;
+  equipment_id: string;
+  equipment_name: string;
+  owner_name: string;
+  district: string;
+  start_date: string;
+  duration_count: number;
+  duration_unit: 'hours' | 'days';
+  with_operator: boolean;
+  delivery_option: 'pickup' | 'field_delivery';
+  estimated_total: number;
+  crop_stage: CropStageId;
+  notes: string;
+  status: 'requested' | 'confirmed_demo' | 'cancelled';
+  created_at: string;
+}
+
+export type ForumCategory =
+  | 'weather'
+  | 'crops'
+  | 'disease'
+  | 'market'
+  | 'practices'
+  | 'equipment';
+
+export type ForumScope = 'district' | 'state' | 'global';
+
+export interface ForumReply {
+  id: string;
+  author: string;
+  district: string;
+  role_tag: 'Farmer' | 'Equipment Owner' | 'Agronomy Student' | 'KVK Volunteer';
+  body: string;
+  created_at: string;
+  helpful_count: number;
+  user_marked_helpful?: boolean;
+}
+
+export interface ForumPost {
+  id: string;
+  title: string;
+  body: string;
+  category: ForumCategory;
+  scope: ForumScope;
+  state: string;
+  district: string;
+  crop_tag: string;
+  author: string;
+  author_initials: string;
+  role_tag: 'Farmer' | 'Equipment Owner' | 'Agronomy Student' | 'KVK Volunteer';
+  created_at: string;
+  helpful_count: number;
+  user_marked_helpful?: boolean;
+  views: number;
+  pinned?: boolean;
+  linked_equipment_category?: EquipmentCategory;
+  replies: ForumReply[];
+}
+
+export interface SchemeProfile {
+  state: string;
+  land_acres: number;
+  farmer_category: 'small_marginal' | 'medium' | 'large' | 'sc_st' | 'women';
+  crop_focus: 'food_grains' | 'oilseeds' | 'cotton_commercial' | 'horticulture' | 'mixed';
+  irrigation_source: 'rainfed' | 'borewell_drip' | 'canal' | 'tank';
+  has_kcc: boolean;
+}
+
+export interface GovernmentScheme {
+  id: string;
+  name: string;
+  short_name: string;
+  ministry: string;
+  category: 'Income Support' | 'Crop Insurance' | 'Irrigation' | 'Soil & Inputs' | 'Mechanization' | 'Credit & Market';
+  max_benefit_summary: string;
+  description: string;
+  official_portal_url: string;
+  documents: string[];
+  next_steps: string[];
+  all_states: boolean;
+  states?: string[];
+  max_land_acres?: number;
+  preferred_categories: Array<SchemeProfile['farmer_category']>;
+  preferred_irrigation?: Array<SchemeProfile['irrigation_source']>;
+  preferred_crops?: Array<SchemeProfile['crop_focus']>;
+}
+
+export interface SoilOcrResult {
+  id: string;
+  filename: string;
+  extracted_at: string;
+  mode: 'GEMINI_VISION' | 'DEMO_OCR';
+  lab_name: string;
+  sample_id: string;
+  nitrogen: number;
+  phosphorus: number;
+  potassium: number;
+  ph: number;
+  moisture: number;
+  ec: number;
+  organic_carbon: number;
+  soil_texture: SoilType;
+  confidence_note: string;
+  raw_summary: string;
 }

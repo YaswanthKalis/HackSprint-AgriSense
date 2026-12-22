@@ -14,7 +14,7 @@ import { DiseaseResult } from '../types/agrisense';
 const SAMPLE_LEAF_URL = '/src/assets/images/leaf_sample_blight_1796295529142.jpg';
 
 export const DiseaseDetectionPage: React.FC = () => {
-  const { preferences, systemHealth, addActivity } = useAgriSense();
+  const { preferences, systemHealth, addActivity, activeFarm, logSimulationEvent } = useAgriSense();
   const lang = preferences.language;
   const copy = UI_COPY[lang];
 
@@ -95,6 +95,12 @@ export const DiseaseDetectionPage: React.FC = () => {
           ...data,
           image_preview: imagePreview || '',
         });
+        logSimulationEvent({
+          farm_id: activeFarm.farm_id,
+          event_type: 'DISEASE_SCREEN',
+          title: `Leaf screen: ${data.predicted_disease} (${data.analysis_mode})`,
+          payload: { crop: data.crop_affected, severity: data.severity, mode: data.analysis_mode },
+        });
         addActivity({
           type: 'analysis',
           title: `Leaf inspection: ${data.predicted_disease}`,
@@ -152,6 +158,34 @@ export const DiseaseDetectionPage: React.FC = () => {
           <Camera className="w-4 h-4 text-[#245B36] dark:text-[#7BB466]" />
           <span>{copy.loadSampleLeaf}</span>
         </button>
+      </section>
+
+      {/* PPT Slide 6 Detection Pipeline Architecture Strip */}
+      <section className="bg-white dark:bg-[#161E19] border border-[#E2E6DC] dark:border-[#26332A] rounded-lg p-4">
+        <div className="text-[11px] font-semibold text-[#778477] dark:text-[#96A596] mb-3">
+          EXPLAINABLE DETECTION PIPELINE (SEPARATING ML INFERENCE FROM CURATED KNOWLEDGE BASE)
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-center">
+          {[
+            { step: '01', title: 'Image Upload', active: true },
+            { step: '02', title: 'Quality Check', active: Boolean(imagePreview) },
+            { step: '03', title: 'CV Model', active: analyzing || Boolean(result) },
+            { step: '04', title: 'Disease + Score', active: Boolean(result) },
+            { step: '05', title: 'Knowledge Base', active: Boolean(result) },
+          ].map((s) => (
+            <div
+              key={s.step}
+              className={`p-2.5 rounded-md border text-xs transition-colors ${
+                s.active
+                  ? 'bg-[#245B36]/10 border-[#245B36]/40 text-[#245B36] dark:text-[#89C474]'
+                  : 'bg-[#F7F8F3] dark:bg-[#1B251E] border-[#E2E6DC] dark:border-[#2A382E] text-[#778477]'
+              }`}
+            >
+              <div className="font-mono text-[10px] font-bold">{s.step}</div>
+              <div className="font-semibold mt-0.5">{s.title}</div>
+            </div>
+          ))}
+        </div>
       </section>
 
       {!result ? (

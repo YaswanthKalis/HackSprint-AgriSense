@@ -6,39 +6,152 @@
   --font-sans: "Plus Jakarta Sans", "Noto Sans Tamil", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-forest: #245B36;
-  --color-forest-hover: #1D4A2C;
+  --color-forest: #1E5231;
+  --color-forest-hover: #174026;
+  --color-emerald-accent: #2D7A49;
   --color-leaf: #6B9B55;
-  --color-canvas: #F7F8F3;
+  --color-canvas: #F3F5F0;
   --color-surface: #FFFFFF;
-  --color-charcoal: #27332A;
-  --color-muted: #778477;
-  --color-border: #E2E6DC;
-  --color-amber-warn: #E9A23B;
-  --color-red-danger: #D65B52;
+  --color-charcoal: #1F2B22;
+  --color-muted: #667568;
+  --color-border: #E0E5DA;
+  --color-amber-warn: #D99026;
+  --color-red-danger: #D04F47;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    color: #27332A;
-    background-color: #F7F8F3;
+    color: #1F2B22;
+    background-color: #F3F5F0;
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   html.dark {
     color: #E7ECE7;
-    background-color: #0F1511;
+    background-color: #0C120E;
     color-scheme: dark;
   }
 
   h1, h2, h3, h4 {
     font-family: var(--font-display);
     text-wrap: balance;
+    letter-spacing: -0.015em;
+  }
+
+  button:not(:disabled),
+  select:not(:disabled),
+  a[href] {
+    cursor: pointer;
   }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Polished SaaS Surface Utilities */
+.agri-card {
+  background-color: #FFFFFF;
+  border: 1px solid #E2E7DC;
+  border-radius: 0.75rem;
+  box-shadow: 0 1px 2px rgba(24, 38, 27, 0.04), 0 4px 16px -8px rgba(24, 38, 27, 0.06);
+}
+
+.dark .agri-card {
+  background-color: #131B16;
+  border-color: #243129;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.agri-card-interactive {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.agri-card-interactive:hover {
+  transform: translateY(-2px);
+  border-color: #2D7A49;
+  box-shadow: 0 8px 24px -10px rgba(30, 82, 49, 0.2);
+}
+
+.dark .agri-card-interactive:hover {
+  border-color: #5B9E6A;
+  box-shadow: 0 10px 26px -12px rgba(0, 0, 0, 0.65);
+}
+
+/* Subtle ambient canvas texture */
+.agri-canvas-bg {
+  background-color: #F3F5F0;
+  background-image: radial-gradient(rgba(30, 82, 49, 0.045) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.dark .agri-canvas-bg {
+  background-color: #0C120E;
+  background-image: radial-gradient(rgba(123, 180, 102, 0.055) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* Smooth page enter transition */
+@keyframes agriFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.agri-page-enter {
+  animation: agriFadeUp 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Live pulsing status dot */
+@keyframes agriPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(45, 122, 73, 0.55);
+  }
+  70% {
+    box-shadow: 0 0 0 6px rgba(45, 122, 73, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(45, 122, 73, 0);
+  }
+}
+
+.live-dot {
+  animation: agriPulse 2s infinite;
+}
+
+/* Refined sleek scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(30, 82, 49, 0.22);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(30, 82, 49, 0.38);
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(137, 196, 116, 0.22);
+}
+
+/* Elevate Tailwind default rounded-lg borders smoothly inside main */
+main > div > section.bg-white {
+  border-radius: 0.75rem;
+  box-shadow: 0 1px 2px rgba(24, 38, 27, 0.035), 0 4px 16px -8px rgba(24, 38, 27, 0.055);
 }
 
 @media print {

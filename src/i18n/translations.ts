@@ -9,11 +9,16 @@ export const LANGUAGE_OPTIONS: { code: Language; label: string; nativeLabel: str
 
 export const NAV_LABELS: Record<NavPage, Record<Language, string>> = {
   overview: { en: 'Overview', ta: 'முகப்பு', hi: 'सारांश', te: 'అవలోకనం' },
-  soil: { en: 'Soil Monitoring', ta: 'மண் கண்காணிப்பு', hi: 'मृदा निगरानी', te: 'మట్టి పర్యవేక్షణ' },
+  soil: { en: 'Soil & Lab OCR', ta: 'மண் & அறிக்கை OCR', hi: 'मृदा और OCR', te: 'మట్టి & OCR' },
   crops: { en: 'Crop Recommendations', ta: 'பயிர் பரிந்துரைகள்', hi: 'फसल सुझाव', te: 'పంట సిఫార్సులు' },
+  calendar: { en: 'Crop Calendar', ta: 'பயிர் நாட்காட்டி', hi: 'फसल कैलेंडर', te: 'పంట క్యాలెండర్' },
+  yield: { en: 'Yield & Harvest AI', ta: 'விளைச்சல் & அறுவடை', hi: 'उपज व कटाई अनुमान', te: 'దిగుబడి & కోత AI' },
   weather: { en: 'Weather & Climate', ta: 'வானிலை மற்றும் காலநிலை', hi: 'मौसम और जलवायु', te: 'వాతావరణం' },
   disease: { en: 'Disease Detection', ta: 'நோய் கண்டறிதல்', hi: 'रोग पहचान', te: 'వ్యాధి నిర్ధారణ' },
   market: { en: 'Market Intelligence', ta: 'சந்தை நிலவரம்', hi: 'बाजार भाव', te: 'మార్కెట్ సమాచారం' },
+  schemes: { en: 'Govt Schemes', ta: 'அரசு திட்டங்கள்', hi: 'सरकारी योजनाएं', te: 'ప్రభుత్వ పథకాలు' },
+  equipment: { en: 'Equipment Renting', ta: 'கருவி வாடகை', hi: 'उपकरण किराया', te: 'పరికరాల అద్దె' },
+  forum: { en: 'Community Forum', ta: 'விவசாயிகள் மன்றம்', hi: 'किसान मंच', te: 'రైతుల వేదిక' },
   assistant: { en: 'AI Farm Assistant', ta: 'AI வேளாண் உதவியாளர்', hi: 'AI कृषि सहायक', te: 'AI వ్యవసాయ సహాయకుడు' },
   reports: { en: 'Reports', ta: 'அறிக்கைகள்', hi: 'रिपोर्ट', te: 'నివేదికలు' },
   settings: { en: 'Settings', ta: 'அமைப்புகள்', hi: 'सेटिंग्स', te: 'సెట్టింగులు' },

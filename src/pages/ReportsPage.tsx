@@ -8,6 +8,10 @@ import {
   WATER_REQ_I18N,
   WEATHER_COND_I18N,
 } from '../i18n/translations';
+import {
+  CROP_CALENDAR_AND_YIELD_BASELINES,
+  computeYieldPrediction,
+} from '../data/agrisenseExtendedData';
 
 export const ReportsPage: React.FC = () => {
   const {
@@ -17,9 +21,29 @@ export const ReportsPage: React.FC = () => {
     alerts,
     topCropRecommendations,
     savedRecommendations,
+    bookingRequests,
+    selectedCalendarCrop,
     preferences,
     addActivity,
   } = useAgriSense();
+
+  const yieldBaseline =
+    CROP_CALENDAR_AND_YIELD_BASELINES[selectedCalendarCrop] ??
+    CROP_CALENDAR_AND_YIELD_BASELINES.groundnut;
+  const avgRainRisk = Math.round(
+    weather.forecast.reduce((sum, d) => sum + d.rainfall_probability, 0) /
+      Math.max(1, weather.forecast.length)
+  );
+  const yieldEstimate = computeYieldPrediction(yieldBaseline, {
+    areaAcres: activeFarm.area_acres,
+    nitrogen: latestReading.nitrogen,
+    phosphorus: latestReading.phosphorus,
+    potassium: latestReading.potassium,
+    ph: latestReading.ph,
+    moisture: latestReading.moisture,
+    rainRiskPct: avgRainRisk,
+    humidity: weather.humidity,
+  });
 
   const lang = preferences.language;
   const copy = UI_COPY[lang];
@@ -354,6 +378,55 @@ export const ReportsPage: React.FC = () => {
                 ))
               )}
             </ul>
+          </div>
+        </section>
+
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="p-4 rounded-lg bg-[#245B36]/6 border border-[#245B36]/25 space-y-2">
+            <h4 className="font-display text-sm font-bold text-[#245B36] dark:text-[#7BB466]">
+              06. Highlight: AI Yield Prediction &amp; Harvest Window ({yieldBaseline.crop_name})
+            </h4>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <div className="text-[#778477]">Projected Yield</div>
+                <div className="font-mono text-base font-bold text-[#27332A] dark:text-[#F0F4F0]">
+                  {yieldEstimate.projectedPerAcre} t/ac ({yieldEstimate.totalTonnes} t total)
+                </div>
+              </div>
+              <div>
+                <div className="text-[#778477]">Est. Gross Revenue (Demo)</div>
+                <div className="font-mono text-base font-bold text-[#245B36] dark:text-[#89C474]">
+                  ₹{(yieldEstimate.estRevenueMid / 100000).toFixed(2)} Lakhs
+                </div>
+              </div>
+            </div>
+            <p className="text-[11px] text-[#778477]">
+              Dry harvest window days in 7-day forecast:{' '}
+              <strong>{weather.forecast.filter((d) => d.rainfall_probability <= 25).length}/7 days</strong>{' '}
+              (prototype illustrative baseline model).
+            </p>
+          </div>
+
+          <div className="p-4 rounded-lg bg-[#F7F8F3] dark:bg-[#1B251E] border border-[#E2E6DC] dark:border-[#2A382E] space-y-2">
+            <h4 className="font-display text-sm font-bold text-[#245B36] dark:text-[#7BB466]">
+              07. Equipment Rental Requests ({bookingRequests.length})
+            </h4>
+            {bookingRequests.length === 0 ? (
+              <p className="text-xs text-[#778477]">No active machinery booking requests recorded.</p>
+            ) : (
+              <ul className="space-y-1.5 text-xs text-[#27332A] dark:text-[#DCE5DC]">
+                {bookingRequests.slice(0, 4).map((b) => (
+                  <li key={b.id} className="flex justify-between gap-2">
+                    <span className="truncate">
+                      {b.equipment_name} ({b.start_date})
+                    </span>
+                    <span className="font-mono font-semibold shrink-0">
+                      ₹{b.estimated_total.toLocaleString('en-IN')}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </section>
 
