@@ -46,6 +46,7 @@ export const SoilReportOcrPanel: React.FC<{ onApplied?: () => void }> = ({ onApp
           mimeType,
           imageBase64: sampleMode ? null : imageBase64,
           soilTypeHint: activeFarm.soil_type,
+          locationHint: activeFarm.district || activeFarm.location,
         }),
       });
       if (res.ok) {
@@ -61,8 +62,8 @@ export const SoilReportOcrPanel: React.FC<{ onApplied?: () => void }> = ({ onApp
         filename: sampleMode ? 'TN-Soil-Health-Card-Sample.jpg' : previewName || 'soil-report.jpg',
         extracted_at: new Date().toISOString(),
         mode: 'DEMO_OCR',
-        lab_name: 'District Soil Testing Lab, Erode (Demo Sample Card)',
-        sample_id: 'SHC-TN-ERD-2026-418',
+        lab_name: `District Soil Testing Lab, ${activeFarm.district || 'Namakkal'} (Sample Card)`,
+        sample_id: 'SHC-TN-NMK-2026-418',
         nitrogen: 68,
         phosphorus: 41,
         potassium: 132,

@@ -71,8 +71,8 @@ export const CropCalendarPage: React.FC = () => {
             </h2>
             <p className="text-sm text-[#778477] dark:text-[#96A596] mt-1 max-w-2xl">
               Static schedules fail when weather shifts. Every stage adapts to{' '}
-              <strong className="text-[#27332A] dark:text-[#EDF2ED]">{activeFarm.farm_name}</strong>{' '}
-              rain outlook, soil moisture ({latestReading.moisture}%), and links straight to nearby machinery bookings.
+              <strong className="text-[#27332A] dark:text-[#EDF2ED]">{activeFarm.location || 'your farm'}</strong>{' '}
+              rain outlook{latestReading ? `, soil moisture (${latestReading.moisture}%)` : ''}, and links straight to nearby machinery bookings.
             </p>
           </div>
 

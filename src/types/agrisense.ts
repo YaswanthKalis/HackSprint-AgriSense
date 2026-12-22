@@ -1,4 +1,4 @@
-export type Language = 'en' | 'ta' | 'hi' | 'te';
+export type Language = 'en' | 'ta' | 'hi' | 'te' | 'kn' | 'ml';
 
 export type NavPage =
   | 'overview'
@@ -23,17 +23,38 @@ export type SoilType =
   | 'Sandy Loam'
   | 'Laterite Loam';
 
+export type ReadingSource = 'MANUAL' | 'SIMULATED' | 'HARDWARE_ESP32' | 'OCR_EXTRACTED';
+
+export interface SimulationLogRecord {
+  id?: string;
+  farm_id: string;
+  event_type:
+    | 'SENSOR_TICK'
+    | 'AUTO_STREAM_TICK'
+    | 'MANUAL_ENTRY'
+    | 'HARDWARE_READING'
+    | 'YIELD_SIMULATION'
+    | 'SOIL_OCR'
+    | 'DISEASE_SCREEN'
+    | 'VOICE_ACTION';
+  title: string;
+  payload: Record<string, unknown>;
+  created_at?: string;
+}
+
 export interface Farm {
   farm_id: string;
   farmer_name: string;
   farm_name: string;
   location: string;
+  district?: string;
+  state?: string;
   area_acres: number;
   soil_type: SoilType;
   primary_crops: string[];
   device_id: string;
-  sensor_mode: 'DEMO_MODE' | 'LIVE_HARDWARE';
-  connection_status: 'SIMULATED_CONNECTED' | 'LIVE_CONNECTED' | 'AWAITING_HARDWARE';
+  sensor_mode: 'MANUAL_ONLY' | 'SIMULATION' | 'LIVE_HARDWARE';
+  connection_status: 'MANUAL_READY' | 'SIMULATED_CONNECTED' | 'LIVE_CONNECTED' | 'AWAITING_HARDWARE';
 }
 
 export interface SensorReading {
@@ -46,8 +67,7 @@ export interface SensorReading {
   potassium: number; // mg/kg
   ph: number;
   moisture: number; // %
-  temperature: number; // °C
-  source: 'DEMO_SIMULATED' | 'HARDWARE_ESP32';
+  source: ReadingSource;
 }
 
 export interface SensorHistoryPoint {
@@ -58,7 +78,7 @@ export interface SensorHistoryPoint {
   potassium: number;
   ph: number;
   moisture: number;
-  temperature: number;
+  source?: ReadingSource;
 }
 
 export interface CropInputParams {
@@ -67,9 +87,8 @@ export interface CropInputParams {
   potassium: number;
   ph: number;
   moisture: number;
-  temperature: number;
-  humidity: number;
-  rainfall: number; // mm/season
+  humidity?: number;
+  rainfall?: number; // mm/season
   soil_type: SoilType;
   location: string;
 }
@@ -121,7 +140,10 @@ export interface ForecastDay {
 export interface WeatherData {
   farm_id: string;
   location: string;
-  source: 'DEMO_DATA' | 'LIVE_API';
+  resolved_name?: string;
+  source: 'LIVE_OPEN_METEO' | 'UNAVAILABLE';
+  status: 'idle' | 'loading' | 'loaded' | 'unavailable';
+  error?: string;
   updated_at: string;
   temperature: number;
   humidity: number;
@@ -166,13 +188,15 @@ export interface MarketPriceEntry {
   change_percent: number;
   arrival_tonnes: number;
   updated_at: string;
-  source: 'DEMO_DATA';
+  price_date: string;
+  source_label: string;
+  source: 'LIVE_API' | 'REFERENCE_SAMPLE' | 'FARMER_ENTRY';
   history: MarketTrendPoint[];
 }
 
 export interface ActivityLog {
   id: string;
-  type: 'sensor' | 'analysis' | 'crop' | 'weather' | 'irrigation';
+  type: 'sensor' | 'analysis' | 'crop' | 'weather' | 'irrigation' | 'booking' | 'voice' | 'report' | 'market';
   title: string;
   title_ta: string;
   detail: string;
@@ -182,13 +206,15 @@ export interface ActivityLog {
 
 export interface AlertItem {
   id: string;
-  severity: 'info' | 'warning' | 'danger';
+  severity: 'info' | 'warning' | 'danger' | 'success';
+  category?: 'sensor' | 'weather' | 'booking' | 'report' | 'market' | 'system';
   title: string;
   title_ta: string;
   description: string;
   description_ta: string;
   target_page: NavPage;
   timestamp: string;
+  read?: boolean;
 }
 
 export type ThemeMode = 'light' | 'dark';
@@ -197,6 +223,7 @@ export interface UserSession {
   isAuthenticated: boolean;
   mode: 'guest' | 'farmer';
   displayName: string;
+  location?: string;
   email?: string;
   signedInAt: string;
 }
@@ -209,6 +236,7 @@ export interface AppPreferences {
   moistureAlertThreshold: number;
   enableWeatherAlerts: boolean;
   enableSoilAlerts: boolean;
+  voiceReplyEnabled: boolean;
 }
 
 export type CropStageId =

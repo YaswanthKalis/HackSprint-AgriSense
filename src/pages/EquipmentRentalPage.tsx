@@ -28,9 +28,9 @@ import {
 } from '../types/agrisense';
 
 function extractDistrict(location: string): string {
-  const known = ['Erode', 'Thanjavur', 'Madurai', 'Salem', 'Coimbatore'];
+  const known = ['Namakkal', 'Erode', 'Madurai', 'Salem', 'Coimbatore', 'Karur'];
   const hit = known.find((d) => location.toLowerCase().includes(d.toLowerCase()));
-  return hit ?? 'Erode';
+  return hit ?? 'Namakkal';
 }
 
 const FLOW_STEPS = [

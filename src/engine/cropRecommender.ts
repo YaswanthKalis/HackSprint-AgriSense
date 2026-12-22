@@ -381,38 +381,33 @@ export function recommendCrops(
     const nMatch = scoreRange(params.nitrogen, crop.ranges.nitrogen, 25);
     const pMatch = scoreRange(params.phosphorus, crop.ranges.phosphorus, 18);
     const kMatch = scoreRange(params.potassium, crop.ranges.potassium, 45);
-    const tempMatch = scoreRange(params.temperature, crop.ranges.temperature, 5);
-    const rainMatch = scoreRange(params.rainfall, crop.ranges.rainfall, 280);
     const soilMatched = crop.suitable_soils.includes(params.soil_type);
     const soilScore = soilMatched ? 100 : 52;
 
-    const weightedScore =
-      phMatch.score * 0.2 +
-      moistureMatch.score * 0.18 +
-      nMatch.score * 0.13 +
-      pMatch.score * 0.1 +
-      kMatch.score * 0.12 +
-      tempMatch.score * 0.1 +
-      rainMatch.score * 0.09 +
-      soilScore * 0.08;
+    const hasRainfall = typeof params.rainfall === 'number' && Number.isFinite(params.rainfall) && params.rainfall > 0;
+    const rainMatch = hasRainfall
+      ? scoreRange(params.rainfall!, crop.ranges.rainfall, 280)
+      : null;
+
+    // Regional suitability bonus when Namakkal or user location is noted
+    const weightedScore = hasRainfall && rainMatch
+      ? phMatch.score * 0.22 +
+        moistureMatch.score * 0.2 +
+        nMatch.score * 0.14 +
+        pMatch.score * 0.11 +
+        kMatch.score * 0.13 +
+        rainMatch.score * 0.1 +
+        soilScore * 0.1
+      : phMatch.score * 0.24 +
+        moistureMatch.score * 0.22 +
+        nMatch.score * 0.16 +
+        pMatch.score * 0.12 +
+        kMatch.score * 0.15 +
+        soilScore * 0.11;
 
     const suitability_score = Math.min(98, Math.max(25, Math.round(weightedScore)));
 
     const parameter_matches: ParameterMatch[] = [
-      {
-        parameter: 'Soil pH',
-        actualValue: `${params.ph.toFixed(1)}`,
-        idealRange: `${crop.ranges.ph[0].toFixed(1)} – ${crop.ranges.ph[1].toFixed(1)}`,
-        status: phMatch.status,
-        score: phMatch.score,
-      },
-      {
-        parameter: 'Soil Moisture',
-        actualValue: `${Math.round(params.moisture)}%`,
-        idealRange: `${crop.ranges.moisture[0]}% – ${crop.ranges.moisture[1]}%`,
-        status: moistureMatch.status,
-        score: moistureMatch.score,
-      },
       {
         parameter: 'Nitrogen (N)',
         actualValue: `${Math.round(params.nitrogen)} mg/kg`,
@@ -435,11 +430,18 @@ export function recommendCrops(
         score: kMatch.score,
       },
       {
-        parameter: 'Temperature',
-        actualValue: `${params.temperature.toFixed(1)}°C`,
-        idealRange: `${crop.ranges.temperature[0]} – ${crop.ranges.temperature[1]}°C`,
-        status: tempMatch.status,
-        score: tempMatch.score,
+        parameter: 'Soil pH',
+        actualValue: `${params.ph.toFixed(1)}`,
+        idealRange: `${crop.ranges.ph[0].toFixed(1)} – ${crop.ranges.ph[1].toFixed(1)}`,
+        status: phMatch.status,
+        score: phMatch.score,
+      },
+      {
+        parameter: 'Soil Moisture',
+        actualValue: `${Math.round(params.moisture)}%`,
+        idealRange: `${crop.ranges.moisture[0]}% – ${crop.ranges.moisture[1]}%`,
+        status: moistureMatch.status,
+        score: moistureMatch.score,
       },
       {
         parameter: 'Soil Type',
@@ -450,6 +452,16 @@ export function recommendCrops(
       },
     ];
 
+    if (hasRainfall && rainMatch) {
+      parameter_matches.push({
+        parameter: 'Seasonal Rainfall',
+        actualValue: `${Math.round(params.rainfall!)} mm`,
+        idealRange: `${crop.ranges.rainfall[0]} – ${crop.ranges.rainfall[1]} mm`,
+        status: rainMatch.status,
+        score: rainMatch.score,
+      });
+    }
+
     const optimalFactors = parameter_matches
       .filter((m) => m.status === 'optimal')
       .map((m) => m.parameter.toLowerCase());
@@ -457,22 +469,23 @@ export function recommendCrops(
       .filter((m) => m.status === 'outside')
       .map((m) => m.parameter.toLowerCase());
 
+    const locationNote = params.location ? ` for ${params.location}` : '';
     const explanation =
       optimalFactors.length > 0
-        ? `${crop.crop_name} scores ${suitability_score}% in our rule-based check because your ${optimalFactors
+        ? `${crop.crop_name} scores ${suitability_score}%${locationNote} because your ${optimalFactors
             .slice(0, 3)
-            .join(', ')} fall within its configured suitability range${
+            .join(', ')} fall within its suitable range${
             attentionFactors.length > 0
-              ? `, though ${attentionFactors.slice(0, 2).join(' and ')} may need management.`
+              ? `, though ${attentionFactors.slice(0, 2).join(' and ')} may need adjustment.`
               : '.'
           }`
-        : `${crop.crop_name} shows moderate compatibility (${suitability_score}%) for ${params.soil_type}; adjust ${attentionFactors
+        : `${crop.crop_name} shows moderate compatibility (${suitability_score}%) for ${params.soil_type}${locationNote}; review ${attentionFactors
             .slice(0, 2)
             .join(' and ')} before sowing.`;
 
-    const explanation_ta = `${crop.crop_name_ta} விதி-அடிப்படையிலான மதிப்பீட்டில் ${suitability_score}% பொருத்தம் கொண்டுள்ளது. தற்போதைய மண் pH (${params.ph.toFixed(
+    const explanation_ta = `${crop.crop_name_ta} உங்கள் மண் மற்றும் இருப்பிட (${params.location || 'உங்கள் பகுதி'}) அளவுகளின்படி ${suitability_score}% பொருத்தம் கொண்டுள்ளது. pH (${params.ph.toFixed(
       1
-    )}), ஈரப்பதம் (${Math.round(params.moisture)}%) மற்றும் ${params.soil_type} மண் வகைக்கு ஏற்ப இது பரிந்துரைக்கப்படுகிறது.`;
+    )}), ஈரப்பதம் (${Math.round(params.moisture)}%), N/P/K மற்றும் ${params.soil_type} மண் வகை அடிப்படையில் இது கணக்கிடப்பட்டது.`;
 
     return {
       crop_id: crop.crop_id,

@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronDown, Globe, MessageSquare, Send, Sprout } from 'lucide-react';
+import { ChevronDown, Globe, MessageSquare, Mic, Send, Sprout } from 'lucide-react';
 import { useAgriSense } from '../context/AgriSenseContext';
+import { sourceLabelForReading } from '../data/agrisenseData';
 import { LANGUAGE_OPTIONS, SOIL_TYPES_I18N, UI_COPY } from '../i18n/translations';
+import { VOICE_SAMPLE_COMMANDS, parseVoiceIntent, speakText } from '../engine/voiceActionEngine';
 import { Language } from '../types/agrisense';
 
 interface ChatMessage {
@@ -12,56 +14,29 @@ interface ChatMessage {
   timestamp: string;
 }
 
-const SUGGESTED_PROMPTS: Record<Language, string[]> = {
-  en: [
-    'Which crop is suitable for my soil?',
-    'How can I improve my soil health?',
-    'When should I irrigate my field?',
-    'What does low soil potassium mean?',
-    'How can I identify common crop diseases?',
-  ],
-  ta: [
-    'என் மண்ணுக்கு எந்தப் பயிர் ஏற்றது?',
-    'மண் வளத்தை எவ்வாறு மேம்படுத்துவது?',
-    'எப்போது வயலுக்கு நீர்ப்பாய்ச்ச வேண்டும்?',
-    'குறைந்த பொட்டாசியம் சத்து என்றால் என்ன?',
-    'பொதுவான பயிர் நோய்களை எவ்வாறு கண்டறிவது?',
-  ],
-  hi: [
-    'मेरी मिट्टी के लिए कौन सी फसल उपयुक्त है?',
-    'मैं अपनी मिट्टी की सेहत कैसे सुधार सकता हूँ?',
-    'मुझे खेत की सिंचाई कब करनी चाहिए?',
-    'मिट्टी में कम पोटाशियम का क्या मतलब है?',
-    'सामान्य फसल रोगों की पहचान कैसे करें?',
-  ],
-  te: [
-    'నా పొలానికి ఏ పంట అనుకూలంగా ఉంటుంది?',
-    'మట్టి ఆరోగ్యాన్ని ఎలా మెరుగుపరచాలి?',
-    'పొలానికి ఎప్పుడు నీరు పెట్టాలి?',
-    'తక్కువ పొటాషియం అంటే ఏమిటి?',
-    'సాధారణ పంట వ్యాధులను ఎలా గుర్తించాలి?',
-  ],
-};
-
 function buildWelcomeText(
   lang: Language,
   farmerName: string,
-  farmName: string,
-  soilType: string,
-  ph: number,
-  moisture: number,
-  nitrogen: number
+  location: string,
+  soilSummary: string
 ): string {
+  const namePart = farmerName ? ` ${farmerName}` : '';
   if (lang === 'ta') {
-    return `வணக்கம் ${farmerName}! உங்கள் ${farmName} மண் அளவுகளின் அடிப்படையில் (pH ${ph.toFixed(1)}, ஈரப்பதம் ${moisture}%, N ${nitrogen} mg/kg) பயிர், உரம் அல்லது நீர்ப்பாசனம் குறித்து கேளுங்கள்.`;
+    return `வணக்கம்${namePart}! (${location || 'இருப்பிடம் அமைக்கப்படவில்லை'}). ${soilSummary} பயிர், நீர்ப்பாசனம், சந்தை விலை, கருவி வாடகை அல்லது அறிக்கை குறித்து கேளுங்கள்.`;
   }
   if (lang === 'hi') {
-    return `नमस्ते ${farmerName}! आपके ${farmName} खेत की मिट्टी के डेटा (pH ${ph.toFixed(1)}, नमी ${moisture}%, N ${nitrogen} mg/kg) के आधार पर फसल, सिंचाई या रोग के बारे में पूछें।`;
+    return `नमस्ते${namePart}! (${location || 'स्थान सेट नहीं'}). ${soilSummary} फसल, सिंचाई, बाजार भाव या रिपोर्ट के बारे में पूछें।`;
   }
   if (lang === 'te') {
-    return `నమస్కారం ${farmerName}! మీ ${farmName} మట్టి కొలతల ఆధారంగా (pH ${ph.toFixed(1)}, తేమ ${moisture}%, N ${nitrogen} mg/kg) పంటలు, నీటిపారుదల లేదా వ్యాధుల గురించి అడగండి.`;
+    return `నమస్కారం${namePart}! (${location || 'స్థానం సెట్ కాలేదు'}). ${soilSummary} పంటలు, నీటిపారుదల, మార్కెట్ ధరలు లేదా నివేదిక గురించి అడగండి.`;
   }
-  return `Hello ${farmerName}. I have your current context for ${farmName} (${soilType}, pH ${ph.toFixed(1)}, Moisture ${moisture}%, N ${nitrogen} mg/kg). Ask me about crop choice, irrigation, fertilizers, or leaf symptoms.`;
+  if (lang === 'kn') {
+    return `ನಮಸ್ಕಾರ${namePart}! (${location || 'ಸ್ಥಳ ಸೆಟ್ ಆಗಿಲ್ಲ'}). ${soilSummary} ಬೆಳೆಗಳು, ನೀರಾವರಿ, ಬೆಲೆಗಳು ಅಥವಾ ವರದಿಗಳ ಬಗ್ಗೆ ಕೇಳಿ.`;
+  }
+  if (lang === 'ml') {
+    return `നമസ്കാരം${namePart}! (${location || 'സ്ഥലം നൽകിയിട്ടില്ല'}). ${soilSummary} വിളകൾ, ജലസേചനം, വിലകൾ അല്ലെങ്കിൽ റിപ്പോർട്ടുകൾ ചോദിക്കാം.`;
+  }
+  return `Hello${namePart}! (${location || 'Location not set'}). ${soilSummary} Ask me about crops, soil readings, live weather, market prices, equipment booking, or generating your report.`;
 }
 
 export const AiAssistantPage: React.FC = () => {
@@ -72,58 +47,43 @@ export const AiAssistantPage: React.FC = () => {
     preferences,
     setLanguage,
     systemHealth,
+    setVoiceDrawerOpen,
+    setActivePage,
+    simulateNewReading,
   } = useAgriSense();
 
   const lang = preferences.language;
   const copy = UI_COPY[lang];
 
+  const soilSummaryText = latestReading
+    ? `Recorded soil (${sourceLabelForReading(latestReading.source).label}): N ${latestReading.nitrogen}, P ${latestReading.phosphorus}, K ${latestReading.potassium} mg/kg, pH ${latestReading.ph.toFixed(1)}, Moisture ${latestReading.moisture}%.`
+    : 'No soil readings recorded yet.';
+
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome-msg',
       role: 'assistant',
-      text: buildWelcomeText(
-        lang,
-        activeFarm.farmer_name,
-        activeFarm.farm_name,
-        SOIL_TYPES_I18N[activeFarm.soil_type]?.[lang] || activeFarm.soil_type,
-        latestReading.ph,
-        latestReading.moisture,
-        latestReading.nitrogen
-      ),
+      text: buildWelcomeText(lang, activeFarm.farmer_name, activeFarm.location, soilSummaryText),
       mode: systemHealth.geminiConfigured ? 'GEMINI_API' : 'DEMO_ASSISTANT',
       timestamp: new Date().toISOString(),
     },
   ]);
 
   useEffect(() => {
+    const summary = latestReading
+      ? `Recorded soil (${sourceLabelForReading(latestReading.source).label}): N ${latestReading.nitrogen}, P ${latestReading.phosphorus}, K ${latestReading.potassium} mg/kg, pH ${latestReading.ph.toFixed(1)}, Moisture ${latestReading.moisture}%.`
+      : 'No soil readings recorded yet.';
     setMessages((prev) =>
       prev.map((m) =>
         m.id === 'welcome-msg'
           ? {
               ...m,
-              text: buildWelcomeText(
-                lang,
-                activeFarm.farmer_name,
-                activeFarm.farm_name,
-                SOIL_TYPES_I18N[activeFarm.soil_type]?.[lang] || activeFarm.soil_type,
-                latestReading.ph,
-                latestReading.moisture,
-                latestReading.nitrogen
-              ),
+              text: buildWelcomeText(lang, activeFarm.farmer_name, activeFarm.location, summary),
             }
           : m
       )
     );
-  }, [
-    lang,
-    activeFarm.farm_id,
-    activeFarm.farmer_name,
-    activeFarm.farm_name,
-    activeFarm.soil_type,
-    latestReading.ph,
-    latestReading.moisture,
-    latestReading.nitrogen,
-  ]);
+  }, [lang, activeFarm.farmer_name, activeFarm.location, latestReading]);
 
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
@@ -144,8 +104,34 @@ export const AiAssistantPage: React.FC = () => {
     setMessages(nextHistory);
     setInput('');
     setError(null);
-    setSending(true);
 
+    // Execute direct application operations if matched!
+    const intent = parseVoiceIntent(trimmed);
+    if (intent.type === 'simulate_sensor') {
+      simulateNewReading(false);
+      const reply = 'Generated a new simulated sensor reading and updated Overview.';
+      setMessages((prev) => [
+        ...prev,
+        { id: `ast-${Date.now()}`, role: 'assistant', text: reply, timestamp: new Date().toISOString() },
+      ]);
+      speakText(reply, lang, preferences.voiceReplyEnabled);
+      return;
+    }
+    if (intent.type === 'book_equipment') {
+      setVoiceDrawerOpen(true);
+      const reply = 'Opening Voice Assistant booking confirmation for equipment rental.';
+      setMessages((prev) => [
+        ...prev,
+        { id: `ast-${Date.now()}`, role: 'assistant', text: reply, timestamp: new Date().toISOString() },
+      ]);
+      return;
+    }
+    if (intent.type === 'generate_report') {
+      setActivePage('reports');
+      return;
+    }
+
+    setSending(true);
     try {
       const res = await fetch('/api/assistant/chat', {
         method: 'POST',
@@ -154,18 +140,20 @@ export const AiAssistantPage: React.FC = () => {
           message: trimmed,
           language: lang,
           farmContext: {
-            farm_name: activeFarm.farm_name,
             location: activeFarm.location,
-            soil_type: activeFarm.soil_type,
+            soil_type: SOIL_TYPES_I18N[activeFarm.soil_type]?.en || activeFarm.soil_type,
             area_acres: activeFarm.area_acres,
-            nitrogen: latestReading.nitrogen,
-            phosphorus: latestReading.phosphorus,
-            potassium: latestReading.potassium,
-            ph: latestReading.ph,
-            moisture: latestReading.moisture,
-            temperature: latestReading.temperature,
-            source: latestReading.source,
-            weather_summary: `${weather.condition}, ${weather.temperature}°C, Rain prob ${weather.rainfall_probability}%`,
+            has_soil_data: Boolean(latestReading),
+            nitrogen: latestReading?.nitrogen,
+            phosphorus: latestReading?.phosphorus,
+            potassium: latestReading?.potassium,
+            ph: latestReading?.ph,
+            moisture: latestReading?.moisture,
+            source_label: latestReading ? sourceLabelForReading(latestReading.source).label : undefined,
+            weather_summary:
+              weather.status === 'loaded'
+                ? `${weather.condition}, ${weather.temperature}°C, Rain ${weather.rainfall_probability}%`
+                : 'Unavailable',
           },
           history: nextHistory.slice(-6).map((m) => ({
             role: m.role,
@@ -188,6 +176,7 @@ export const AiAssistantPage: React.FC = () => {
             timestamp: data.timestamp || new Date().toISOString(),
           },
         ]);
+        speakText(data.reply, lang, preferences.voiceReplyEnabled);
       }
     } catch {
       setError('Network error communicating with the assistant endpoint.');
@@ -198,34 +187,39 @@ export const AiAssistantPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <section className="bg-white dark:bg-[#161E19] border border-[#E2E6DC] dark:border-[#26332A] rounded-lg p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <section className="agri-card p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <div className="text-xs font-semibold text-[#245B36] dark:text-[#7BB466]">
-            {systemHealth.geminiConfigured
-              ? 'GEMINI AI FARM ASSISTANT · SOIL-CONTEXT GROUNDED'
-              : 'DEMO ASSISTANT MODE · PREDEFINED CONTEXT-AWARE RESPONSES'}
+            MULTILINGUAL VOICE &amp; AI FARM ASSISTANT
           </div>
           <h2 className="font-display text-xl font-bold text-[#27332A] dark:text-[#F0F4F0] mt-1">
             {copy.assistantTitle}
           </h2>
           <p className="text-xs text-[#778477] dark:text-[#96A596] mt-1 tabular-nums">
-            {activeFarm.farm_name} · {copy.soilMoisture}: {latestReading.moisture}% · pH{' '}
-            {latestReading.ph.toFixed(1)} · NPK {latestReading.nitrogen}/{latestReading.phosphorus}/
-            {latestReading.potassium} mg/kg
+            {activeFarm.location || 'Location not set'} ·{' '}
+            {latestReading
+              ? `${sourceLabelForReading(latestReading.source).label} · N:${latestReading.nitrogen} P:${latestReading.phosphorus} K:${latestReading.potassium} · Moisture ${latestReading.moisture}%`
+              : 'No soil readings recorded yet'}
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="text-xs text-[#778477] dark:text-[#96A596]">
-            {copy.replyLanguageLabel}
-          </span>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setVoiceDrawerOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#1E5231] text-white hover:bg-[#174026]"
+          >
+            <Mic className="w-3.5 h-3.5" />
+            <span>Speak Voice Command</span>
+          </button>
+
           <div className="relative flex items-center">
-            <Globe className="w-3.5 h-3.5 text-[#778477] dark:text-[#96A596] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Globe className="w-3.5 h-3.5 text-[#778477] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <select
               aria-label={copy.languageLabel}
               value={lang}
               onChange={(e) => setLanguage(e.target.value as Language)}
-              className="appearance-none bg-[#F7F8F3] dark:bg-[#1B251E] border border-[#E2E6DC] dark:border-[#2A382E] rounded-md pl-8 pr-7 py-1.5 text-xs font-medium text-[#27332A] dark:text-[#EDF2ED] hover:border-[#245B36] dark:hover:border-[#6B9B55] focus:outline-none focus:border-[#245B36] cursor-pointer"
+              className="appearance-none bg-[#F7F8F3] dark:bg-[#1B251E] border border-[#E2E6DC] dark:border-[#2A382E] rounded-lg pl-8 pr-7 py-2 text-xs font-medium cursor-pointer"
             >
               {LANGUAGE_OPTIONS.map((opt) => (
                 <option key={opt.code} value={opt.code}>
@@ -233,53 +227,46 @@ export const AiAssistantPage: React.FC = () => {
                 </option>
               ))}
             </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[#778477] dark:text-[#96A596] absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <ChevronDown className="w-3.5 h-3.5 text-[#778477] absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
         </div>
       </section>
 
       <section className="flex flex-wrap gap-2">
-        {SUGGESTED_PROMPTS[lang].map((q) => (
+        {(VOICE_SAMPLE_COMMANDS[lang] || VOICE_SAMPLE_COMMANDS.en).map((q) => (
           <button
             key={q}
             type="button"
-            onClick={() => sendMessage(q)}
+            onClick={() => void sendMessage(q)}
             disabled={sending}
-            className="px-3 py-1.5 text-xs font-medium rounded-md bg-white dark:bg-[#161E19] border border-[#E2E6DC] dark:border-[#26332A] text-[#27332A] dark:text-[#EDF2ED] hover:border-[#245B36] dark:hover:border-[#6B9B55] hover:text-[#245B36] dark:hover:text-[#7BB466] transition-colors"
+            className="px-3 py-1.5 text-xs font-medium rounded-lg bg-white dark:bg-[#161E19] border border-[#E2E6DC] dark:border-[#26332A] hover:border-[#1E5231] transition-colors"
           >
             {q}
           </button>
         ))}
       </section>
 
-      <section className="bg-white dark:bg-[#161E19] border border-[#E2E6DC] dark:border-[#26332A] rounded-lg flex flex-col h-[500px]">
+      <section className="agri-card flex flex-col h-[480px] overflow-hidden">
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {messages.map((msg) => {
             const isUser = msg.role === 'user';
             return (
-              <div
-                key={msg.id}
-                className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}
-              >
+              <div key={msg.id} className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
                 <div
-                  className={`max-w-[85%] sm:max-w-[75%] rounded-lg px-4 py-3 text-sm leading-relaxed ${
+                  className={`max-w-[85%] sm:max-w-[75%] rounded-xl px-4 py-3 text-sm leading-relaxed ${
                     isUser
-                      ? 'bg-[#245B36] text-white'
+                      ? 'bg-[#1E5231] text-white'
                       : 'bg-[#F7F8F3] dark:bg-[#1B251E] border border-[#E2E6DC] dark:border-[#2A382E] text-[#27332A] dark:text-[#EDF2ED]'
                   }`}
                 >
                   {!isUser && (
-                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#245B36] dark:text-[#7BB466] mb-1">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#1E5231] dark:text-[#7BB466] mb-1">
                       {msg.mode === 'GEMINI_API' ? (
                         <Sprout className="w-3.5 h-3.5" />
                       ) : (
                         <MessageSquare className="w-3.5 h-3.5" />
                       )}
-                      <span>
-                        {msg.mode === 'GEMINI_API'
-                          ? 'AgriSense Assistant'
-                          : 'Demo Assistant'}
-                      </span>
+                      <span>AgriSense Assistant</span>
                     </div>
                   )}
                   <div className="whitespace-pre-wrap">{msg.text}</div>
@@ -290,15 +277,15 @@ export const AiAssistantPage: React.FC = () => {
 
           {sending && (
             <div className="flex justify-start">
-              <div className="bg-[#F7F8F3] dark:bg-[#1B251E] border border-[#E2E6DC] dark:border-[#2A382E] rounded-lg px-4 py-2.5 text-xs text-[#778477] dark:text-[#96A596]">
-                {lang === 'ta' ? 'பதில் தயாராகிறது...' : 'Preparing farming guidance...'}
+              <div className="bg-[#F7F8F3] dark:bg-[#1B251E] border border-[#E2E6DC] dark:border-[#2A382E] rounded-lg px-4 py-2.5 text-xs text-[#778477]">
+                Preparing farming guidance...
               </div>
             </div>
           )}
         </div>
 
         {error && (
-          <div className="mx-5 mb-2 p-2.5 rounded bg-[#D65B52]/10 border border-[#D65B52]/30 text-xs text-[#D65B52]">
+          <div className="mx-5 mb-2 p-2.5 rounded bg-[#D04F47]/10 border border-[#D04F47]/30 text-xs text-[#D04F47]">
             {error}
           </div>
         )}
@@ -306,21 +293,30 @@ export const AiAssistantPage: React.FC = () => {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            sendMessage(input);
+            void sendMessage(input);
           }}
-          className="p-4 border-t border-[#E2E6DC] dark:border-[#26332A] flex items-center gap-3"
+          className="p-3 sm:p-4 border-t border-[#E2E6DC] dark:border-[#26332A] flex items-center gap-2 sm:gap-3"
         >
+          <button
+            type="button"
+            onClick={() => setVoiceDrawerOpen(true)}
+            title="Speak command"
+            aria-label="Speak command"
+            className="p-2.5 rounded-lg border border-[#E2E6DC] dark:border-[#2A382E] bg-[#F7F8F3] dark:bg-[#1B251E] text-[#1E5231] dark:text-[#8CE6A8] hover:border-[#1E5231] shrink-0"
+          >
+            <Mic className="w-4 h-4" />
+          </button>
           <input
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder={copy.askPlaceholder}
-            className="flex-1 px-3.5 py-2.5 text-sm bg-[#F7F8F3] dark:bg-[#1B251E] border border-[#E2E6DC] dark:border-[#2A382E] rounded-md text-[#27332A] dark:text-[#F0F4F0] focus:outline-none focus:border-[#245B36]"
+            className="flex-1 min-w-0 px-3.5 py-2.5 text-sm bg-[#F7F8F3] dark:bg-[#1B251E] border border-[#E2E6DC] dark:border-[#2A382E] rounded-lg focus:outline-none focus:border-[#1E5231]"
           />
           <button
             type="submit"
             disabled={sending || !input.trim()}
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-md bg-[#245B36] text-white hover:bg-[#1D4A2C] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg bg-[#1E5231] text-white hover:bg-[#174026] disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             <Send className="w-4 h-4" />
             <span>{copy.send}</span>

@@ -5,9 +5,8 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { recommendCrops } from './src/engine/cropRecommender.ts';
-import type { CropInputParams, SensorReading } from './src/types/agrisense.ts';
+import type { CropInputParams, ForecastDay, SensorReading } from './src/types/agrisense.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -29,54 +28,254 @@ function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
-// Server-side Supabase client (supports ESP32 hardware & OCR persistence)
-function getServerSupabase(): SupabaseClient | null {
-  const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
-  const key = (
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.SUPABASE_ANON_KEY ||
-    process.env.VITE_SUPABASE_ANON_KEY ||
-    ''
-  ).trim();
-  if (
-    !url ||
-    !key ||
-    url.includes('YOUR_PROJECT_REF') ||
-    key.includes('YOUR_SUPABASE_ANON_KEY')
-  ) {
-    return null;
-  }
-  return createClient(url, key, { auth: { persistSession: false } });
-}
-
-// In-memory store for prototype ESP32 ingestion + simulation verification
+// In-memory store for optional real ESP32 hardware ingestion
 const hardwareReadingsStore = new Map<string, SensorReading[]>();
 
 function isFiniteInRange(val: unknown, min: number, max: number): val is number {
   return typeof val === 'number' && Number.isFinite(val) && val >= min && val <= max;
 }
 
+function mapWmoCodeToCondition(code: number): {
+  condition: ForecastDay['condition'];
+  condition_ta: string;
+} {
+  if (code === 0 || code === 1) {
+    return { condition: 'Sunny', condition_ta: 'வெயில்' };
+  }
+  if (code === 2) {
+    return { condition: 'Partly Cloudy', condition_ta: 'பகுதி மேகமூட்டம்' };
+  }
+  if (code === 3 || code === 45 || code === 48) {
+    return { condition: 'Overcast', condition_ta: 'மேகமூட்டம்' };
+  }
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
+    return code >= 61 || code >= 81
+      ? { condition: 'Scattered Showers', condition_ta: 'பரவலான மழை' }
+      : { condition: 'Light Rain', condition_ta: 'லேசான மழை' };
+  }
+  if (code >= 95) {
+    return { condition: 'Scattered Showers', condition_ta: 'இடியுடன் மழை' };
+  }
+  return { condition: 'Partly Cloudy', condition_ta: 'பகுதி மேகமூட்டம்' };
+}
+
+const TAMIL_DAYS = ['ஞாயிறு', 'திங்கள்', 'செவ்வாய்', 'புதன்', 'வியாழன்', 'வெள்ளி', 'சனி'];
+const SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+async function fetchJsonWithTimeout(url: string, timeoutMs = 8000): Promise<any> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function geocodeLocation(locationQuery: string): Promise<{
+  lat: number;
+  lon: number;
+  displayName: string;
+} | null> {
+  const cleaned = locationQuery.trim();
+  if (!cleaned) return null;
+
+  // Try progressive query fallbacks (e.g. "Rasipuram, Namakkal, TN" -> "Namakkal" -> "Rasipuram")
+  const parts = cleaned
+    .split(',')
+    .map((p) => p.trim())
+    .filter((p) => p && p.toUpperCase() !== 'TN' && p.toLowerCase() !== 'india');
+
+  const candidates = Array.from(new Set([cleaned, ...parts]));
+
+  for (const query of candidates) {
+    try {
+      const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
+        query
+      )}&count=5&language=en&format=json`;
+      const data = await fetchJsonWithTimeout(geoUrl, 7000);
+      const results: any[] = Array.isArray(data?.results) ? data.results : [];
+      if (results.length === 0) continue;
+
+      // Prefer India match when available
+      const match =
+        results.find((r) => r.country_code === 'IN') ?? results[0];
+      const displayName = [match.name, match.admin1, match.country]
+        .filter(Boolean)
+        .join(', ');
+      return {
+        lat: Number(match.latitude),
+        lon: Number(match.longitude),
+        displayName,
+      };
+    } catch {
+      continue;
+    }
+  }
+
+  return null;
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '8mb' }));
 
-  // Health & integration status endpoint (never returns secrets)
+  // Health & capability status endpoint (never returns secrets)
   app.get('/api/health', (_req, res) => {
     const geminiConfigured = Boolean(getGeminiClient());
-    const supabaseConfigured = Boolean(getServerSupabase());
+    const marketApiConfigured = Boolean(process.env.DATA_GOV_API_KEY?.trim());
     res.json({
       status: 'ok',
       geminiConfigured,
-      supabaseConfigured,
-      weatherApiConfigured: false,
-      marketApiConfigured: false,
+      weatherApiConfigured: true, // Open-Meteo requires no API key
+      marketApiConfigured,
       hardwareIngestReady: true,
       timestamp: new Date().toISOString(),
     });
   });
 
-  // Real ESP32 hardware ingestion endpoint (persists to Supabase when configured!)
-  app.post('/api/sensors/ingest', async (req, res) => {
+  // Live Weather endpoint using Open-Meteo Geocoding + Forecast (real data for farmer's location)
+  app.get('/api/weather', async (req, res) => {
+    const location = typeof req.query.location === 'string' ? req.query.location.trim().slice(0, 120) : '';
+    if (!location) {
+      return res.status(400).json({
+        error: 'Location is required to fetch weather.',
+        source: 'UNAVAILABLE',
+      });
+    }
+
+    try {
+      const geo = await geocodeLocation(location);
+      if (!geo) {
+        return res.status(404).json({
+          error: `Could not find coordinates for "${location}". Try entering your district or nearest town (for example, "Namakkal, Tamil Nadu").`,
+          source: 'UNAVAILABLE',
+        });
+      }
+
+      const forecastUrl = `https://api.open-meteo.com/v1/forecast?latitude=${geo.lat}&longitude=${geo.lon}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,precipitation&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max&timezone=auto&forecast_days=7`;
+      const wx = await fetchJsonWithTimeout(forecastUrl, 8000);
+
+      const cur = wx?.current ?? {};
+      const daily = wx?.daily ?? {};
+      const dates: string[] = Array.isArray(daily.time) ? daily.time : [];
+
+      const curCond = mapWmoCodeToCondition(Number(cur.weather_code ?? 1));
+      const forecast: ForecastDay[] = dates.slice(0, 7).map((dateStr, idx) => {
+        const d = new Date(`${dateStr}T00:00:00`);
+        const dayIdx = d.getDay();
+        const cond = mapWmoCodeToCondition(Number(daily.weather_code?.[idx] ?? 1));
+        const monthShort = d.toLocaleDateString('en-US', { month: 'short', day: '2-digit' });
+        return {
+          day: idx === 0 ? 'Today' : SHORT_DAYS[dayIdx] ?? 'Day',
+          day_ta: idx === 0 ? 'இன்று' : TAMIL_DAYS[dayIdx] ?? 'நாள்',
+          date: monthShort,
+          condition: cond.condition,
+          condition_ta: cond.condition_ta,
+          temp_max: Math.round(Number(daily.temperature_2m_max?.[idx] ?? cur.temperature_2m ?? 30)),
+          temp_min: Math.round(Number(daily.temperature_2m_min?.[idx] ?? 22)),
+          humidity: Math.round(Number(cur.relative_humidity_2m ?? 60)),
+          rainfall_probability: Math.round(Number(daily.precipitation_probability_max?.[idx] ?? 0)),
+          expected_rain_mm: Number(Number(daily.precipitation_sum?.[idx] ?? 0).toFixed(1)),
+          wind_speed: Math.round(Number(daily.wind_speed_10m_max?.[idx] ?? cur.wind_speed_10m ?? 10)),
+        };
+      });
+
+      return res.json({
+        location,
+        resolved_name: geo.displayName,
+        source: 'LIVE_OPEN_METEO',
+        status: 'loaded',
+        updated_at: new Date().toISOString(),
+        temperature: Number(Number(cur.temperature_2m ?? forecast[0]?.temp_max ?? 0).toFixed(1)),
+        humidity: Math.round(Number(cur.relative_humidity_2m ?? 60)),
+        rainfall_probability: forecast[0]?.rainfall_probability ?? 0,
+        wind_speed: Math.round(Number(cur.wind_speed_10m ?? 0)),
+        condition: curCond.condition,
+        condition_ta: curCond.condition_ta,
+        forecast,
+      });
+    } catch (err) {
+      return res.status(502).json({
+        error: `Live weather service unavailable right now (${err instanceof Error ? err.message : 'network error'}). Please try again later.`,
+        source: 'UNAVAILABLE',
+      });
+    }
+  });
+
+  // Live Market Prices endpoint (uses data.gov.in Agmarknet API when DATA_GOV_API_KEY is configured)
+  app.get('/api/market/prices', async (req, res) => {
+    const apiKey = process.env.DATA_GOV_API_KEY?.trim();
+    const stateFilter = typeof req.query.state === 'string' && req.query.state.trim() ? req.query.state.trim() : 'Tamil Nadu';
+    const districtFilter = typeof req.query.district === 'string' ? req.query.district.trim() : '';
+
+    if (!apiKey) {
+      return res.json({
+        live: false,
+        source: 'UNAVAILABLE',
+        message:
+          'No live mandi API key is configured on this server. Displaying clearly labeled reference historical data and farmer-entered local prices.',
+        records: [],
+      });
+    }
+
+    try {
+      const resourceId = '9ef84268-d588-465a-a308-a864a43d0070'; // Agmarknet current daily price resource
+      const url = new URL(`https://api.data.gov.in/resource/${resourceId}`);
+      url.searchParams.set('api-key', apiKey);
+      url.searchParams.set('format', 'json');
+      url.searchParams.set('limit', '40');
+      url.searchParams.set('filters[state]', stateFilter);
+      if (districtFilter) {
+        url.searchParams.set('filters[district]', districtFilter);
+      }
+
+      const data = await fetchJsonWithTimeout(url.toString(), 8000);
+      const rawRecords: any[] = Array.isArray(data?.records) ? data.records : [];
+      const records = rawRecords.map((r, i) => ({
+        id: `live-mkt-${i}-${r.market ?? 'yard'}-${r.commodity ?? 'crop'}`,
+        crop_name: String(r.commodity || 'Crop'),
+        crop_name_ta: String(r.commodity || 'பயிர்'),
+        variety: String(r.variety || 'FAQ'),
+        market_name: String(r.market || 'APMC Market'),
+        district: String(r.district || districtFilter || stateFilter),
+        latest_price_quintal: Number(r.modal_price || r.max_price || 0),
+        previous_price_quintal: Number(r.min_price || r.modal_price || 0),
+        change_percent:
+          Number(r.min_price) > 0
+            ? Number((((Number(r.modal_price) - Number(r.min_price)) / Number(r.min_price)) * 100).toFixed(1))
+            : 0,
+        arrival_tonnes: 0,
+        updated_at: String(r.arrival_date || new Date().toISOString().slice(0, 10)),
+        price_date: String(r.arrival_date || new Date().toISOString().slice(0, 10)),
+        source_label: 'Agmarknet / data.gov.in Live API',
+        source: 'LIVE_API',
+        history: [],
+      }));
+
+      return res.json({
+        live: records.length > 0,
+        source: records.length > 0 ? 'LIVE_API' : 'UNAVAILABLE',
+        message:
+          records.length > 0
+            ? `Fetched ${records.length} live mandi price records.`
+            : 'No live mandi records returned for this filter today.',
+        records,
+      });
+    } catch {
+      return res.json({
+        live: false,
+        source: 'UNAVAILABLE',
+        message: 'Could not reach the live mandi price feed right now.',
+        records: [],
+      });
+    }
+  });
+
+  // Real ESP32 hardware ingestion endpoint (no soil temperature required)
+  app.post('/api/sensors/ingest', (req, res) => {
     const body = req.body ?? {};
     const device_id = typeof body.device_id === 'string' ? body.device_id.trim().slice(0, 64) : '';
     const farm_id = typeof body.farm_id === 'string' ? body.farm_id.trim().slice(0, 64) : '';
@@ -88,11 +287,10 @@ async function startServer() {
       !isFiniteInRange(body.phosphorus, 0, 500) ||
       !isFiniteInRange(body.potassium, 0, 1000) ||
       !isFiniteInRange(body.ph, 2, 11) ||
-      !isFiniteInRange(body.moisture, 0, 100) ||
-      !isFiniteInRange(body.temperature, -10, 65)
+      !isFiniteInRange(body.moisture, 0, 100)
     ) {
       return res.status(400).json({
-        error: 'Invalid ESP32 sensor payload. Verify device_id, farm_id, and numeric sensor bounds.',
+        error: 'Invalid sensor payload. Verify device_id, farm_id, nitrogen, phosphorus, potassium, ph, and moisture.',
       });
     }
 
@@ -106,49 +304,25 @@ async function startServer() {
       potassium: Math.round(body.potassium * 10) / 10,
       ph: Math.round(body.ph * 100) / 100,
       moisture: Math.round(body.moisture * 10) / 10,
-      temperature: Math.round(body.temperature * 10) / 10,
       source: 'HARDWARE_ESP32',
     };
 
     const existing = hardwareReadingsStore.get(farm_id) ?? [];
     hardwareReadingsStore.set(farm_id, [reading, ...existing].slice(0, 50));
 
-    let persistedToSupabase = false;
-    const sb = getServerSupabase();
-    if (sb) {
-      const { error } = await sb.from('sensor_readings').insert(reading);
-      persistedToSupabase = !error;
-    }
-
-    return res.status(201).json({ reading, persistedToSupabase });
+    return res.status(201).json({ reading });
   });
 
-  app.get('/api/sensors/:farmId/hardware', async (req, res) => {
+  app.get('/api/sensors/:farmId/hardware', (req, res) => {
     const farmId = String(req.params.farmId || '').slice(0, 64);
-    const sb = getServerSupabase();
-    if (sb) {
-      const { data, error } = await sb
-        .from('sensor_readings')
-        .select('*')
-        .eq('farm_id', farmId)
-        .order('timestamp', { ascending: false })
-        .limit(50);
-      if (!error && data) {
-        return res.json({
-          farm_id: farmId,
-          source: 'supabase',
-          readings: data,
-        });
-      }
-    }
     return res.json({
       farm_id: farmId,
-      source: 'memory',
+      source: 'hardware_buffer',
       readings: hardwareReadingsStore.get(farmId) ?? [],
     });
   });
 
-  // Rule-based Crop Recommendation endpoint
+  // Rule-based Crop Recommendation endpoint (no soil temperature required)
   app.post('/api/crops/recommend', (req, res) => {
     const b = req.body ?? {};
     const validSoils = [
@@ -164,12 +338,9 @@ async function startServer() {
       !isFiniteInRange(b.potassium, 0, 1000) ||
       !isFiniteInRange(b.ph, 2, 11) ||
       !isFiniteInRange(b.moisture, 0, 100) ||
-      !isFiniteInRange(b.temperature, -5, 60) ||
-      !isFiniteInRange(b.humidity, 0, 100) ||
-      !isFiniteInRange(b.rainfall, 0, 5000) ||
       !validSoils.includes(b.soil_type)
     ) {
-      return res.status(400).json({ error: 'Invalid agronomic input parameters.' });
+      return res.status(400).json({ error: 'Invalid agronomic input parameters. Provide N, P, K, pH, moisture, and soil type.' });
     }
 
     const params: CropInputParams = {
@@ -178,11 +349,10 @@ async function startServer() {
       potassium: b.potassium,
       ph: b.ph,
       moisture: b.moisture,
-      temperature: b.temperature,
-      humidity: b.humidity,
-      rainfall: b.rainfall,
+      humidity: isFiniteInRange(b.humidity, 0, 100) ? b.humidity : undefined,
+      rainfall: isFiniteInRange(b.rainfall, 0, 5000) ? b.rainfall : undefined,
       soil_type: b.soil_type,
-      location: typeof b.location === 'string' ? b.location.slice(0, 120) : 'Tamil Nadu',
+      location: typeof b.location === 'string' ? b.location.slice(0, 120) : '',
     };
 
     const recommendations = recommendCrops(params, 5);
@@ -192,9 +362,9 @@ async function startServer() {
     });
   });
 
-  // Soil Report OCR endpoint (uses Gemini Vision when configured; honest demo extraction otherwise)
+  // Soil Report OCR endpoint (uses Gemini Vision when configured; clearly labeled sample extraction otherwise)
   app.post('/api/soil/ocr', async (req, res) => {
-    const { imageBase64, mimeType, filename, soilTypeHint } = req.body ?? {};
+    const { imageBase64, mimeType, filename, soilTypeHint, locationHint } = req.body ?? {};
     const validSoils = [
       'Red Loam',
       'Alluvial Clay Loam',
@@ -203,6 +373,7 @@ async function startServer() {
       'Laterite Loam',
     ];
     const fallbackSoil = validSoils.includes(soilTypeHint) ? soilTypeHint : 'Red Loam';
+    const districtLabel = typeof locationHint === 'string' && locationHint.trim() ? locationHint.trim() : 'Namakkal';
     const ai = getGeminiClient();
 
     if (!ai || !imageBase64 || typeof imageBase64 !== 'string') {
@@ -212,10 +383,10 @@ async function startServer() {
           filename: typeof filename === 'string' ? filename.slice(0, 120) : 'soil-report.jpg',
           extracted_at: new Date().toISOString(),
           mode: 'DEMO_OCR',
-          lab_name: 'District Soil Testing Lab, Erode (Demo Sample Card)',
-          sample_id: 'SHC-TN-ERD-2026-418',
-          nitrogen: 68,
-          phosphorus: 41,
+          lab_name: `District Soil Testing Lab (${districtLabel} — Sample Card)`,
+          sample_id: 'SHC-TN-NMK-2026-418',
+          nitrogen: 64,
+          phosphorus: 39,
           potassium: 132,
           ph: 6.6,
           moisture: 44,
@@ -223,9 +394,9 @@ async function startServer() {
           organic_carbon: 0.62,
           soil_texture: fallbackSoil,
           confidence_note:
-            'Demo OCR Flow: Sample values extracted for prototype verification. Connect GEMINI_API_KEY or a Tesseract pipeline for live printed Soil Health Cards.',
+            'Sample OCR preview: Verify against your printed Soil Health Card or configure Gemini Vision for live card scanning.',
           raw_summary:
-            'pH: 6.6 | EC: 0.34 dS/m | OC: 0.62% | N: 68 mg/kg | P: 41 mg/kg | K: 132 mg/kg',
+            'pH: 6.6 | EC: 0.34 dS/m | OC: 0.62% | N: 64 mg/kg | P: 39 mg/kg | K: 132 mg/kg',
         },
       });
     }
@@ -237,7 +408,7 @@ async function startServer() {
           parts: [
             { inlineData: { mimeType: mimeType || 'image/jpeg', data: imageBase64 } },
             {
-              text: 'Extract soil test values from this Soil Health Card / lab report image as JSON. If a value is missing, provide reasonable defaults clearly noted in confidence_note.',
+              text: 'Extract soil test values from this Soil Health Card / lab report image as JSON. Do not invent values silently—note any missing fields in confidence_note.',
             },
           ],
         },
@@ -268,43 +439,26 @@ async function startServer() {
           mode: 'GEMINI_VISION',
           lab_name: parsed.lab_name || 'Uploaded Soil Lab Report',
           sample_id: parsed.sample_id || 'OCR-SCAN',
-          nitrogen: Math.max(0, Math.min(400, Number(parsed.nitrogen) || 64)),
-          phosphorus: Math.max(0, Math.min(200, Number(parsed.phosphorus) || 38)),
-          potassium: Math.max(0, Math.min(600, Number(parsed.potassium) || 128)),
+          nitrogen: Math.max(0, Math.min(400, Number(parsed.nitrogen) || 0)),
+          phosphorus: Math.max(0, Math.min(200, Number(parsed.phosphorus) || 0)),
+          potassium: Math.max(0, Math.min(600, Number(parsed.potassium) || 0)),
           ph: Math.max(3, Math.min(10, Number(parsed.ph) || 6.5)),
           moisture: 44,
-          ec: Number(parsed.ec) || 0.35,
-          organic_carbon: Number(parsed.organic_carbon) || 0.6,
+          ec: Number(parsed.ec) || 0,
+          organic_carbon: Number(parsed.organic_carbon) || 0,
           soil_texture: fallbackSoil,
-          confidence_note: 'Extracted with Gemini Vision OCR. Verify numeric readings against your printed Soil Health Card.',
-          raw_summary: parsed.raw_summary || 'Extracted via Gemini Vision OCR',
+          confidence_note: 'Extracted with Vision OCR. Verify numeric readings against your printed Soil Health Card.',
+          raw_summary: parsed.raw_summary || 'Extracted via Vision OCR',
         },
       });
     } catch {
-      return res.json({
-        result: {
-          id: `ocr-fallback-${Date.now()}`,
-          filename: typeof filename === 'string' ? filename.slice(0, 120) : 'soil-report.jpg',
-          extracted_at: new Date().toISOString(),
-          mode: 'DEMO_OCR',
-          lab_name: 'District Soil Testing Lab (Demo Fallback)',
-          sample_id: 'SHC-TN-DEMO-418',
-          nitrogen: 68,
-          phosphorus: 41,
-          potassium: 132,
-          ph: 6.6,
-          moisture: 44,
-          ec: 0.34,
-          organic_carbon: 0.62,
-          soil_texture: fallbackSoil,
-          confidence_note: 'Vision OCR unavailable; displaying demo extracted sample values.',
-          raw_summary: 'pH: 6.6 | EC: 0.34 dS/m | OC: 0.62% | N: 68 | P: 41 | K: 132',
-        },
+      return res.status(502).json({
+        error: 'Unable to extract values from this soil report image right now. You can enter NPK, pH, and moisture manually.',
       });
     }
   });
 
-  // Plant Disease Detection endpoint (uses Gemini multimodal when configured; transparent demo flow otherwise)
+  // Plant Disease Detection endpoint
   app.post('/api/disease/analyze', async (req, res) => {
     const { imageBase64, mimeType, language, cropHint } = req.body ?? {};
     const allowedMimes = ['image/jpeg', 'image/png', 'image/webp'];
@@ -320,132 +474,73 @@ async function startServer() {
       });
     }
 
-    const lang = ['ta', 'hi', 'te'].includes(language) ? (language as 'ta' | 'hi' | 'te') : 'en';
+    const supportedLangs = ['en', 'ta', 'hi', 'te', 'kn', 'ml'];
+    const lang = supportedLangs.includes(language) ? (language as string) : 'en';
     const ai = getGeminiClient();
 
     if (!ai) {
-      const demoDiseaseTitles: Record<'en' | 'ta' | 'hi' | 'te', string> = {
-        en: 'Early Blight Leaf Spot (Demo Analysis Flow)',
-        ta: 'ஆரம்பகால இலைப்புள்ளி நோய் (மாதிரி பரிசோதனை)',
-        hi: 'अगेती झुलसा पत्ती धब्बा (डेमो विश्लेषण)',
-        te: 'ఆకు మచ్చ తెగులు (డెమో విశ్లేషణ)',
-      };
-      const demoNotes: Record<'en' | 'ta' | 'hi' | 'te', string> = {
-        en: 'Demo Analysis Flow: No trained plant-pathology CNN model is connected. Real disease classification requires a dedicated computer vision model or Gemini API key.',
-        ta: 'மாதிரி முறை: உண்மையான தாவர நோய் கண்டறிதலுக்கு பயிற்சி பெற்ற CNN / Vision API இணைப்பு தேவை.',
-        hi: 'डेमो विश्लेषण: कोई प्रशिक्षित CNN मॉडल जुड़ा नहीं है। सटीक रोग पहचान के लिए विज़न मॉडल आवश्यक है।',
-        te: 'డెమో విశ్లేషణ: శిక్షణ పొందిన CNN మోడల్ కనెక్ట్ చేయబడలేదు. ఖచ్చితమైన గుర్తింపు కోసం విజన్ మోడల్ అవసరం.',
-      };
-
       return res.json({
         id: `demo-disease-${Date.now()}`,
-        predicted_disease: demoDiseaseTitles[lang],
-        predicted_disease_ta: demoDiseaseTitles.ta,
+        predicted_disease:
+          lang === 'ta'
+            ? 'ஆரம்பகால இலைப்புள்ளி நோய் (மாதிரி பரிசோதனை)'
+            : lang === 'hi'
+            ? 'अगेती झुलसा पत्ती धब्बा (डेमो विश्लेषण)'
+            : 'Early Blight Leaf Spot (Demo Screening Flow)',
+        predicted_disease_ta: 'ஆரம்பகால இலைப்புள்ளி நோய் (மாதிரி பரிசோதனை)',
         crop_affected: typeof cropHint === 'string' && cropHint ? cropHint : 'Sample Leaf Specimen',
         severity: 'Moderate',
         confidence: null,
         analysis_mode: 'DEMO_FLOW',
-        model_note: demoNotes[lang],
+        model_note:
+          lang === 'ta'
+            ? 'மாதிரி முறை: துல்லியமான தாவர நோய் கண்டறிதலுக்கு Vision API இணைப்பு அல்லது KVK ஆய்வு தேவை.'
+            : 'Demo Screening Flow: No live plant-pathology vision key is configured. Verify symptoms with your local KVK officer.',
         symptoms:
           lang === 'ta'
             ? [
                 'இலைகளில் வட்ட வடிவ பழுப்பு நிற புள்ளிகள் (மாதிரி விளக்கம்).',
                 'புள்ளிகளைச் சுற்றி மஞ்சள் நிற ஒளிவட்டம் காணப்படலாம்.',
-                'கீழ் இலைகளில் முதலில் அறிகுறிகள் தோன்றும்.',
-              ]
-            : lang === 'hi'
-            ? [
-                'पत्तियों पर गोल भूरे धब्बे (डेमो उदाहरण)।',
-                'धब्बों के चारों ओर पीला घेरा दिखाई दे सकता है।',
-                'शुरुआती लक्षण निचली पत्तियों पर दिखते हैं।',
-              ]
-            : lang === 'te'
-            ? [
-                'ఆకులపై వృత్తాకార గోధుమ రంగు మచ్చలు (డెమో ఉదాహరణ).',
-                'మచ్చల చుట్టూ పసుపు రంగు వలయం కనిపించవచ్చు.',
-                'మొదట కింది ఆకులపై లక్షణాలు కనిపిస్తాయి.',
               ]
             : [
                 'Concentric dark brown rings with target-like lesions (demo reference pattern).',
                 'Yellow chlorotic halo surrounding older spots on lower leaves.',
-                'Gradual drying and premature leaf drop if humidity remains high.',
               ],
         possible_causes:
           lang === 'ta'
-            ? [
-                'நீண்ட நேர இலை ஈரப்பதம் மற்றும் அதிக காற்று ஈரப்பதம்.',
-                'அதிக அடர்த்தியான பயிர் இடைவெளி.',
-              ]
-            : lang === 'hi'
-            ? [
-                'लंबे समय तक पत्तियों पर नमी और अधिक आर्द्रता।',
-                'घनी फसल बुवाई से हवा का प्रवाह कम होना।',
-              ]
-            : lang === 'te'
-            ? [
-                'ఎక్కువ సేపు ఆకులపై తేమ మరియు అధిక గాలి తేమ.',
-                'పంట సాంద్రత ఎక్కువగా ఉండటం వల్ల గాలి ప్రసరణ తగ్గడం.',
-              ]
-            : [
-                'Fungal spore spread favored by warm temperatures and prolonged leaf wetness.',
-                'Splash irrigation or dense canopy restricting airflow.',
-              ],
+            ? ['நீண்ட நேர இலை ஈரப்பதம் மற்றும் அதிக காற்று ஈரப்பதம்.']
+            : ['Fungal spore spread favored by prolonged leaf wetness and high humidity.'],
         recommendations:
           lang === 'ta'
             ? [
                 'பாதிக்கப்பட்ட கீழ் இலைகளை பாதுகாப்பாக அகற்றவும்.',
-                'இலைகள் நனையாமல் வேர் பகுதியில் நீர் பாய்ச்சவும்.',
                 'அருகிலுள்ள வேளாண் அறிவியல் மையத்தில் (KVK) உறுதிப்படுத்தவும்.',
-              ]
-            : lang === 'hi'
-            ? [
-                'संक्रमित निचली पत्तियों को सुरक्षित रूप से हटाएँ।',
-                'सुबह के समय जड़ों के पास सिंचाई करें ताकि पत्तियाँ सूखी रहें।',
-                'किसी भी छिड़काव से पहले निकटतम कृषि विज्ञान केंद्र (KVK) से सलाह लें।',
-              ]
-            : lang === 'te'
-            ? [
-                'వ్యాధి సోకిన కింది ఆకులను సురక్షితంగా తొలగించండి.',
-                'ఉదయం వేళల్లో వేరు భాగంలో నీరు పెట్టండి.',
-                'మందులు వాడే ముందు సమీపంలోని KVK వ్యవసాయ అధికారిని సంప్రదించండి.',
               ]
             : [
                 'Remove and destroy severely affected lower leaves away from the plot.',
                 'Irrigate at the root zone in the morning so foliage dries quickly.',
-                'Consult your local agricultural extension officer (KVK) before applying fungicides.',
+                'Consult your local KVK officer before applying fungicides.',
               ],
         next_steps:
           lang === 'ta'
-            ? [
-                'பயிர் வகை மற்றும் வயது விவரங்களை AI உதவியாளரில் பகிரவும்.',
-                '48 மணி நேரத்தில் புதிய புள்ளிகள் உள்ளதா என சரிபார்க்கவும்.',
-              ]
-            : lang === 'hi'
-            ? [
-                'आस-पास के 10 पौधों में समान लक्षणों की जाँच करें।',
-                'लाइव निदान के लिए प्रशिक्षित रोग मॉडल या Gemini API कुंजी जोड़ें।',
-              ]
-            : lang === 'te'
-            ? [
-                'పొలంలోని పక్కన ఉన్న 10 మొక్కలను పరిశీలించండి.',
-                'లైవ్ నిర్ధారణ కోసం శిక్షణ పొందిన వ్యాధి మోడల్ లేదా Gemini API కీని కనెక్ట్ చేయండి.',
-              ]
-            : [
-                'Inspect 10 neighboring plants across the field for similar spots.',
-                'Connect a trained CNN disease classifier or Gemini Vision key for live diagnosis.',
-              ],
+            ? ['48 மணி நேரத்தில் புதிய புள்ளிகள் உள்ளதா என சரிபார்க்கவும்.']
+            : ['Inspect neighboring plants across the field for similar spots.'],
         analyzed_at: new Date().toISOString(),
       });
     }
 
     try {
-      const langNames: Record<'en' | 'ta' | 'hi' | 'te', string> = {
+      const langNames: Record<string, string> = {
         en: 'simple, clear English',
         ta: 'Tamil (தமிழ்)',
         hi: 'Hindi (हिन्दी)',
         te: 'Telugu (తెలుగు)',
+        kn: 'Kannada (ಕನ್ನಡ)',
+        ml: 'Malayalam (മലയാളം)',
       };
-      const prompt = `You are an agronomic plant health screening assistant. Inspect this leaf image carefully and respond in ${langNames[lang]}. Describe visible symptoms, the most likely plant condition or nutrient stress (or note if the image is not a plant leaf), possible causes, preventive farming practices, and practical next steps for a farmer. Do NOT invent a numerical CNN confidence percentage.`;
+      const prompt = `You are an agronomic plant health screening assistant. Inspect this leaf image carefully and respond in ${
+        langNames[lang] || 'simple, clear English'
+      }. Describe visible symptoms, likely condition or nutrient stress, possible causes, preventive practices, and practical next steps. Do NOT invent a numerical CNN confidence percentage.`;
 
       const response = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
@@ -488,13 +583,6 @@ async function startServer() {
         ? parsed.severity
         : 'Moderate';
 
-      const modelNotes: Record<'en' | 'ta' | 'hi' | 'te', string> = {
-        en: 'Analyzed using Gemini multimodal vision screening. Confirm with a local agronomist or trained pathology CNN before chemical treatment.',
-        ta: 'Gemini Vision மூலம் ஆரம்பகட்ட ஆய்வு செய்யப்பட்டது. வேளாண் நிபுணரிடம் உறுதிப்படுத்தவும்.',
-        hi: 'Gemini Vision द्वारा प्रारंभिक जांच की गई। किसी भी उपचार से पहले स्थानीय कृषि विशेषज्ञ से पुष्टि करें।',
-        te: 'Gemini Vision ద్వారా ప్రాథమిక పరిశీలన జరిగింది. చికిత్సకు ముందు స్థానిక వ్యవసాయ నిపుణుడితో నిర్ధారించుకోండి.',
-      };
-
       return res.json({
         id: `gemini-disease-${Date.now()}`,
         predicted_disease: parsed.predicted_disease || 'Visual Screening Completed',
@@ -503,7 +591,7 @@ async function startServer() {
         severity: normalizedSeverity,
         confidence: null,
         analysis_mode: 'GEMINI_VISION',
-        model_note: modelNotes[lang],
+        model_note: 'Screened using AI vision analysis. Confirm with a local agronomist before chemical treatment.',
         symptoms: Array.isArray(parsed.symptoms) ? parsed.symptoms : [],
         possible_causes: Array.isArray(parsed.possible_causes) ? parsed.possible_causes : [],
         recommendations: Array.isArray(parsed.recommendations) ? parsed.recommendations : [],
@@ -511,81 +599,72 @@ async function startServer() {
         analyzed_at: new Date().toISOString(),
       });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Gemini Vision request failed.';
+      const message = err instanceof Error ? err.message : 'Vision analysis failed.';
       return res.status(502).json({
-        error: `Unable to complete AI image analysis: ${message}. Check your GEMINI_API_KEY in Settings > Secrets.`,
+        error: `Unable to complete image analysis: ${message}`,
       });
     }
   });
 
-  // AI Farm Assistant endpoint
+  // Multilingual AI Farm Assistant endpoint
   app.post('/api/assistant/chat', async (req, res) => {
     const { message, language, farmContext, history } = req.body ?? {};
     if (typeof message !== 'string' || !message.trim() || message.length > 2000) {
       return res.status(400).json({ error: 'Please enter a valid question under 2000 characters.' });
     }
 
-    const lang = ['ta', 'hi', 'te'].includes(language) ? (language as 'ta' | 'hi' | 'te') : 'en';
+    const supportedLangs = ['en', 'ta', 'hi', 'te', 'kn', 'ml'];
+    const lang = supportedLangs.includes(language) ? (language as string) : 'en';
     const ctx = farmContext ?? {};
     const ai = getGeminiClient();
 
     if (!ai) {
       const lower = message.toLowerCase();
-      const moisture = Number(ctx.moisture ?? 42);
-      const ph = Number(ctx.ph ?? 6.5);
-      const k = Number(ctx.potassium ?? 115);
-      const n = Number(ctx.nitrogen ?? 64);
-      const farmName = String(ctx.farm_name ?? 'your farm');
-      const soilType = String(ctx.soil_type ?? 'Red Loam');
+      const loc = String(ctx.location || 'your location');
+      const hasSoil = Boolean(ctx.has_soil_data);
 
       let reply = '';
       if (lang === 'ta') {
         if (lower.includes('பயிர்') || lower.includes('crop') || lower.includes('suitable')) {
-          reply = `மாதிரி உதவியாளர் (${farmName}): உங்கள் தற்போதைய ${soilType} மண்ணில் pH ${ph}, ஈரப்பதம் ${moisture}% மற்றும் தழைச்சத்து ${n} mg/kg உள்ளது. இந்த அளவுகளுக்கு நிலக்கடலை, மக்காச்சோளம் மற்றும் கேழ்வரகு ஆகியவை நன்கு பொருந்தும்.`;
+          reply = hasSoil
+            ? `${loc} மற்றும் உங்கள் மண் உள்ளீடுகளின் அடிப்படையில் (N:${ctx.nitrogen}, P:${ctx.phosphorus}, K:${ctx.potassium}, pH:${ctx.ph}, ஈரப்பதம்:${ctx.moisture}%), பயிர் பரிந்துரைகள் பக்கத்தில் சிறந்த பயிர்களைப் பார்க்கலாம்.`
+            : `சிறந்த பயிர்களைப் பரிந்துரைக்க முதலில் மண் கண்காணிப்பு பக்கத்தில் உங்கள் NPK மற்றும் ஈரப்பத மதிப்புகளை உள்ளிடவும்.`;
         } else if (lower.includes('நீர்') || lower.includes('irrigat') || lower.includes('water')) {
-          reply = `மாதிரி உதவியாளர் (${farmName}): உங்கள் மண்ணின் தற்போதைய ஈரப்பதம் ${moisture}% ஆகும். 40% கீழ் குறையும் போது காலை அல்லது மாலை வேளையில் சொட்டு நீர்ப்பாசனம் செய்வது ஆவியாதலைக் குறைக்கும்.`;
-        } else if (lower.includes('பொட்டாசியம்') || lower.includes('potassium')) {
-          reply = `மாதிரி உதவியாளர்: தற்போது சாம்பல் சத்து (K) ${k} mg/kg உள்ளது. குறைந்த சாம்பல் சத்து இலை ஓரங்கள் கருகுவதற்கும் வறட்சி தாங்கும் திறன் குறைவதற்கும் காரணமாகும்.`;
+          reply = hasSoil
+            ? `உங்கள் மண் ஈரப்பதம் ${ctx.moisture}% ஆக உள்ளது (${ctx.source_label || 'தற்போதைய அளவு'}). ஈரப்பதம் குறைவாக இருந்தால் காலை அல்லது மாலையில் சொட்டு நீர்ப்பாசனம் செய்யவும்.`
+            : `துல்லியமான நீர்ப்பாசன ஆலோசனைக்கு முதலில் உங்கள் மண் ஈரப்பத அளவை உள்ளிடவும்.`;
+        } else if (lower.includes('நோய்') || lower.includes('disease') || lower.includes('இலை')) {
+          reply = `பயிர் இலைகளில் புள்ளிகள் அல்லது நிற மாற்றம் இருந்தால், நோய் கண்டறிதல் பக்கத்தில் இலைப் படத்தைப் பதிவேற்றி பரிசோதிக்கவும்.`;
         } else {
-          reply = `மாதிரி உதவியாளர் (${farmName}): உங்கள் மண் அளவுகள் — N: ${n} mg/kg, K: ${k} mg/kg, pH: ${ph}, ஈரப்பதம்: ${moisture}%. (குறிப்பு: Gemini API இணைக்கப்படாத மாதிரி பதில்).`;
+          reply = `நான் உங்களுக்கு பயிர் பரிந்துரை, நீர்ப்பாசனம், கருவி வாடகை, சந்தை விலை, அரசு திட்டங்கள் மற்றும் பண்ணை அறிக்கை உருவாக்க உதவ முடியும். "இன்றைய பயிர் விலை", "என் மண் அளவீடுகள்", அல்லது "அறிக்கை உருவாக்கு" எனக் கேட்டுப் பாருங்கள்.`;
         }
       } else if (lang === 'hi') {
-        if (lower.includes('फसल') || lower.includes('crop') || lower.includes('suitable')) {
-          reply = `डेमो सहायक (${farmName}): आपकी ${soilType} मिट्टी में pH ${ph}, नमी ${moisture}% और नाइट्रोजन ${n} mg/kg है। इन स्थितियों के लिए मूंगफली, मक्का और रागी उपयुक्त विकल्प हो सकते हैं।`;
-        } else if (lower.includes('सिंचाई') || lower.includes('पानी') || lower.includes('irrigat')) {
-          reply = `डेमो सहायक (${farmName}): वर्तमान मिट्टी की नमी ${moisture}% है। जब नमी 35–40% से नीचे आए तो सुबह की सिंचाई वाष्पीकरण कम करती है।`;
-        } else if (lower.includes('पोटाशियम') || lower.includes('potassium')) {
-          reply = `डेमो सहायक: वर्तमान पोटाशियम (K) ${k} mg/kg है। इसकी कमी से पत्तियों के किनारे झुलस सकते हैं और पौधों की सूखा सहनशक्ति कम होती है।`;
-        } else {
-          reply = `डेमो सहायक (${farmName}): वर्तमान रीडिंग — N: ${n} mg/kg, K: ${k} mg/kg, pH: ${ph}, नमी: ${moisture}%। फसल, सिंचाई या उर्वरक के बारे में पूछें (डेमो प्रतिक्रिया)।`;
-        }
+        reply = hasSoil
+          ? `${loc} के आपके मिट्टी डेटा के आधार पर (N:${ctx.nitrogen}, P:${ctx.phosphorus}, K:${ctx.potassium}, pH:${ctx.ph}, नमी:${ctx.moisture}%), आप फसल सुझाव, सिंचाई, बाजार भाव या रिपोर्ट के बारे में पूछ सकते हैं।`
+          : `मैं फसल सुझाव, मौसम, उपकरण किराया, बाजार भाव और रिपोर्ट में मदद कर सकता हूँ। सटीक सुझाव के लिए पहले अपनी मिट्टी के NPK और नमी मान दर्ज करें।`;
       } else if (lang === 'te') {
-        if (lower.includes('పంట') || lower.includes('crop') || lower.includes('suitable')) {
-          reply = `డెమో సహాయకుడు (${farmName}): మీ ${soilType} నేలలో pH ${ph}, తేమ ${moisture}%, నత్రజని ${n} mg/kg ఉన్నాయి. ఈ పరిస్థితులకు వేరుశెనగ, మొక్కజొన్న, రాగులు మంచి ఎంపికలు.`;
-        } else if (lower.includes('నీటి') || lower.includes('నీరు') || lower.includes('irrigat')) {
-          reply = `డెమో సహాయకుడు (${farmName}): ప్రస్తుత మట్టి తేమ ${moisture}% ఉంది. 35–40% కంటే తగ్గినప్పుడు ఉదయం వేళ నీరు పెట్టడం మంచిది.`;
-        } else if (lower.includes('పొటాషియం') || lower.includes('potassium')) {
-          reply = `డెమో సహాయకుడు: ప్రస్తుత పొటాషియం (K) ${k} mg/kg ఉంది. లోపం ఉంటే ఆకు అంచులు ఎండిపోతాయి మరియు కరువు తట్టుకునే శక్తి తగ్గుతుంది.`;
-        } else {
-          reply = `డెమో సహాయకుడు (${farmName}): ప్రస్తుత మట్టి విలువలు — N: ${n} mg/kg, K: ${k} mg/kg, pH: ${ph}, తేమ: ${moisture}%. (డెమో సమాధానం).`;
-        }
+        reply = hasSoil
+          ? `${loc} మీ మట్టి డేటా ఆధారంగా (N:${ctx.nitrogen}, P:${ctx.phosphorus}, K:${ctx.potassium}, pH:${ctx.ph}, తేమ:${ctx.moisture}%), పంట సిఫార్సులు, నీటిపారుదల లేదా మార్కెట్ ధరల గురించి అడగండి.`
+          : `నేను పంట సిఫార్సులు, వాతావరణం, పరికరాల అద్దె, మార్కెట్ ధరలు మరియు నివేదికలలో సహాయం చేయగలను. ముందుగా మీ మట్టి విలువలను నమోదు చేయండి.`;
+      } else if (lang === 'kn') {
+        reply = `ನಾನು ಬೆಳೆ ಶಿಫಾರಸುಗಳು, ಹವಾಮಾನ, ಉಪಕರಣ ಬಾಡಿಗೆ, ಮಾರುಕಟ್ಟೆ ದರಗಳು ಮತ್ತು ವರದಿಗಳಲ್ಲಿ ಸಹಾಯ ಮಾಡಬಲ್ಲೆ. ನಿಖರ ಸಲಹೆಗಾಗಿ ನಿಮ್ಮ ಮಣ್ಣಿನ NPK ಮತ್ತು ತೇವಾಂಶ ವಿವರಗಳನ್ನು ನಮೂದಿಸಿ.`;
+      } else if (lang === 'ml') {
+        reply = `വിള നിർദ്ദേശങ്ങൾ, കാലാവസ്ഥ, ഉപകരണ വാടക, വിപണി വില, റിപ്പോർട്ടുകൾ എന്നിവയിൽ എനിക്ക് സഹായിക്കാനാകും. കൃത്യമായ നിർദ്ദേശത്തിനായി മണ്ണിന്റെ NPK, ഈർപ്പം എന്നിവ നൽകുക.`;
       } else {
         if (lower.includes('crop') || lower.includes('suitable') || lower.includes('plant')) {
-          reply = `Demo Assistant (${farmName}): Based on your current ${soilType} readings (pH ${ph}, Moisture ${moisture}%, Nitrogen ${n} mg/kg, Potassium ${k} mg/kg), our rule-based guide points toward Groundnut, Maize, or Finger Millet depending on water availability. Open Crop Recommendations to compare the top 5 options for your plot.`;
+          reply = hasSoil
+            ? `Based on your recorded soil inputs for ${loc}, open Crop Recommendations to inspect top matches and see the exact parameter-by-parameter reasons.`
+            : `Please enter your soil NPK, pH, and moisture values (or start Sensor Simulation) first so I can give tailored crop recommendations for ${loc}.`;
         } else if (lower.includes('irrigat') || lower.includes('water')) {
-          reply = `Demo Assistant (${farmName}): Your soil moisture currently reads ${moisture}%. Most loamy field crops benefit from irrigation scheduling when moisture drops below 35–40%, ideally early morning to limit evaporation. Check the Weather & Climate module first if rain is expected within 48 hours.`;
-        } else if (lower.includes('potassium')) {
-          reply = `Demo Assistant (${farmName}): Your current Potassium (K) reading is ${k} mg/kg. Low potassium weakens stem strength, reduces drought resilience, and often appears as yellowing or scorching along older leaf margins. Confirm exact dosage with a lab soil test before applying MOP or organic wood-ash compost.`;
-        } else if (lower.includes('disease') || lower.includes('leaf') || lower.includes('spot')) {
-          reply = `Demo Assistant (${farmName}): To check common crop diseases, inspect the undersides of older leaves for concentric rings, powdery patches, or mosaic yellowing early in the morning. You can upload a leaf photo on the Disease Detection page to run a guided symptom check.`;
-        } else if (lower.includes('rent') || lower.includes('tractor') || lower.includes('drone') || lower.includes('harvester') || lower.includes('equip')) {
-          reply = `Demo Assistant (${farmName}): Open the Equipment Renting module to browse nearby tractors, rotavators, seed drills, spraying drones, irrigation pumps, and harvesters synced to your crop stages. Rainy forecast days automatically display weather advisories on drone and harvest bookings.`;
-        } else if (lower.includes('scheme') || lower.includes('subsid') || lower.includes('kisan') || lower.includes('gov')) {
-          reply = `Demo Assistant (${farmName}): Open Govt Schemes to match your land size, state, farmer category, and irrigation source against PM-KISAN, PMFBY, Soil Health Card, PMKSY-PDMC, SMAM, KCC, and state programs with required document checklists.`;
-        } else if (lower.includes('yield') || lower.includes('harvest') || lower.includes('calendar')) {
-          reply = `Demo Assistant (${farmName}): Open Yield & Harvest AI for projected output range, revenue estimate, and optimal dry harvest days—or open Crop Calendar to view weather-adaptive stages synced directly to machinery rentals.`;
+          reply = hasSoil
+            ? `Your current ${ctx.source_label || 'recorded'} moisture is ${ctx.moisture}%. Most loamy crops benefit from early-morning root-zone irrigation when moisture falls below 35–40%. Check the live Weather forecast before irrigating.`
+            : `No soil moisture reading is recorded yet. Enter your moisture value or enable simulation mode on the Soil Monitoring page first.`;
+        } else if (lower.includes('price') || lower.includes('sell') || lower.includes('market')) {
+          reply = `Open Market Intelligence to compare historical vs current crop prices, inspect trend charts, and view selling window recommendations with market source dates.`;
+        } else if (lower.includes('rent') || lower.includes('tractor') || lower.includes('drone') || lower.includes('equip')) {
+          reply = `You can ask me directly in voice or text to "Book a tractor" or "Open Equipment Rental" and I will guide you through booking confirmation.`;
         } else {
-          reply = `Demo Assistant (${farmName}): I am tracking your active field context (${soilType}, pH ${ph}, Moisture ${moisture}%, N ${n} mg/kg, K ${k} mg/kg). Ask about suitable crops, irrigation timing, potassium, leaf symptoms, equipment rentals, schemes, or yield estimates. Note: Gemini API key is not configured, so this is a clearly labeled Demo Assistant response.`;
+          reply = `I can help you check soil readings, fetch weather for your location, suggest suitable crops, compare crop prices, book farm equipment, and generate farm reports. Try asking a specific farming question or giving a voice command!`;
         }
       }
 
@@ -597,33 +676,37 @@ async function startServer() {
     }
 
     try {
-      const targetLangInstruction: Record<'en' | 'ta' | 'hi' | 'te', string> = {
+      const langNames: Record<string, string> = {
         en: 'simple, clear English',
         ta: 'Tamil (தமிழ்)',
         hi: 'Hindi (हिन्दी)',
         te: 'Telugu (తెలుగు)',
+        kn: 'Kannada (ಕನ್ನಡ)',
+        ml: 'Malayalam (മലയാളം)',
       };
 
-      const systemInstruction = `You are AgriSense AI Farm Assistant, a practical, trustworthy agricultural advisor helping farmers in simple, clear language.
-Always respond in ${targetLangInstruction[lang]}.
-Use the farmer's current farm and soil context below when answering:
-- Farm Name: ${ctx.farm_name ?? 'Unknown'}
-- Location: ${ctx.location ?? 'Tamil Nadu'}
-- Soil Type: ${ctx.soil_type ?? 'Red Loam'}
-- Farm Area: ${ctx.area_acres ?? 4.5} acres
-- Latest Soil Readings (${ctx.source === 'HARDWARE_ESP32' ? 'ESP32 Hardware' : 'Simulated Demo Data'}):
-  * Nitrogen (N): ${ctx.nitrogen ?? 'N/A'} mg/kg
-  * Phosphorus (P): ${ctx.phosphorus ?? 'N/A'} mg/kg
-  * Potassium (K): ${ctx.potassium ?? 'N/A'} mg/kg
-  * Soil pH: ${ctx.ph ?? 'N/A'}
-  * Soil Moisture: ${ctx.moisture ?? 'N/A'}%
-  * Soil Temperature: ${ctx.temperature ?? 'N/A'}°C
-- Weather Context: ${ctx.weather_summary ?? 'Warm, partly cloudy'}
+      const soilBlock = ctx.has_soil_data
+        ? `Available Soil Readings (${ctx.source_label || 'Recorded'}):
+  * Nitrogen (N): ${ctx.nitrogen} mg/kg
+  * Phosphorus (P): ${ctx.phosphorus} mg/kg
+  * Potassium (K): ${ctx.potassium} mg/kg
+  * Soil pH: ${ctx.ph}
+  * Soil Moisture: ${ctx.moisture}%`
+        : 'Soil Readings: Not yet provided by the farmer. Ask them to enter NPK & moisture if needed. Never fabricate readings.';
+
+      const systemInstruction = `You are AgriSense AI Farm Assistant, a practical, trustworthy agricultural advisor.
+Always respond in ${langNames[lang] || 'simple, clear English'}.
+Farmer Context:
+- Location: ${ctx.location || 'Not set yet'}
+- Soil Type: ${ctx.soil_type || 'Not set'}
+- Farm Area: ${ctx.area_acres ? `${ctx.area_acres} acres` : 'Not set'}
+- ${soilBlock}
+- Weather Context: ${ctx.weather_summary || 'Unavailable'}
 
 Guidelines:
-1. Keep advice practical, concise (3–6 short sentences or bullet points), and free of heavy jargon.
-2. Remind farmers when appropriate that fertilizer dosages and thresholds depend on crop stage and local soil conditions.
-3. Never fabricate live sensor readings beyond what is provided above.`;
+1. Keep advice concise (3–5 clear sentences or bullets), practical, and farmer-friendly.
+2. Never mention internal databases or cloud providers.
+3. Never fabricate sensor readings, soil temperature, or live mandi prices.`;
 
       const recentHistory = Array.isArray(history)
         ? history
@@ -633,15 +716,13 @@ Guidelines:
         : '';
 
       const fullPrompt = recentHistory
-        ? `Previous conversation:\n${recentHistory}\n\nFarmer's new question: ${message.trim()}`
+        ? `Previous conversation:\n${recentHistory}\n\nFarmer's question: ${message.trim()}`
         : message.trim();
 
       const response = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
         contents: fullPrompt,
-        config: {
-          systemInstruction,
-        },
+        config: { systemInstruction },
       });
 
       return res.json({
@@ -650,10 +731,49 @@ Guidelines:
         timestamp: new Date().toISOString(),
       });
     } catch (err: unknown) {
-      const errMsg = err instanceof Error ? err.message : 'Gemini API error';
+      const errMsg = err instanceof Error ? err.message : 'Assistant error';
       return res.status(502).json({
-        error: `AI Assistant error: ${errMsg}. Please verify GEMINI_API_KEY in Settings > Secrets.`,
+        error: `Assistant error: ${errMsg}`,
       });
+    }
+  });
+
+  // Multilingual TTS audio proxy endpoint (reliable fallback when OS lacks regional voices)
+  app.get('/api/tts', async (req, res) => {
+    const text = typeof req.query.text === 'string' ? req.query.text.trim().slice(0, 200) : '';
+    const lang = typeof req.query.lang === 'string' ? req.query.lang.trim() : 'en';
+    const allowed = ['en', 'ta', 'hi', 'te', 'kn', 'ml'];
+    const tl = allowed.includes(lang) ? lang : 'en';
+
+    if (!text) {
+      return res.status(400).json({ error: 'Missing text parameter.' });
+    }
+
+    try {
+      const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(
+        text
+      )}&tl=${tl}&client=tw-ob`;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 7000);
+      const upstream = await fetch(ttsUrl, {
+        signal: controller.signal,
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          Referer: 'https://translate.google.com/',
+        },
+      });
+      clearTimeout(timer);
+
+      if (!upstream.ok) {
+        return res.status(502).json({ error: 'TTS upstream unavailable' });
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      res.setHeader('Content-Type', 'audio/mpeg');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.send(buf);
+    } catch {
+      return res.status(502).json({ error: 'TTS fetch failed' });
     }
   });
 

@@ -40,12 +40,12 @@ export const YieldPredictionPage: React.FC = () => {
   const isDark = preferences.theme === 'dark';
 
   const [selectedCropId, setSelectedCropId] = useState<string>('groundnut');
-  const [areaAcres, setAreaAcres] = useState<number>(activeFarm.area_acres);
-  const [nitrogen, setNitrogen] = useState<number>(latestReading.nitrogen);
-  const [phosphorus, setPhosphorus] = useState<number>(latestReading.phosphorus);
-  const [potassium, setPotassium] = useState<number>(latestReading.potassium);
-  const [moisture, setMoisture] = useState<number>(latestReading.moisture);
-  const [ph, setPh] = useState<number>(latestReading.ph);
+  const [areaAcres, setAreaAcres] = useState<number>(activeFarm.area_acres > 0 ? activeFarm.area_acres : 1);
+  const [nitrogen, setNitrogen] = useState<number>(latestReading?.nitrogen ?? 55);
+  const [phosphorus, setPhosphorus] = useState<number>(latestReading?.phosphorus ?? 35);
+  const [potassium, setPotassium] = useState<number>(latestReading?.potassium ?? 120);
+  const [moisture, setMoisture] = useState<number>(latestReading?.moisture ?? 45);
+  const [ph, setPh] = useState<number>(latestReading?.ph ?? 6.5);
 
   const baseline =
     CROP_CALENDAR_AND_YIELD_BASELINES[selectedCropId] ??
@@ -108,12 +108,14 @@ export const YieldPredictionPage: React.FC = () => {
   }, [areaAcres, nitrogen, phosphorus, potassium, ph, moisture, avgRainRisk, weather.humidity]);
 
   const syncFromFarm = () => {
-    setAreaAcres(activeFarm.area_acres);
-    setNitrogen(latestReading.nitrogen);
-    setPhosphorus(latestReading.phosphorus);
-    setPotassium(latestReading.potassium);
-    setMoisture(latestReading.moisture);
-    setPh(latestReading.ph);
+    setAreaAcres(activeFarm.area_acres > 0 ? activeFarm.area_acres : 1);
+    if (latestReading) {
+      setNitrogen(latestReading.nitrogen);
+      setPhosphorus(latestReading.phosphorus);
+      setPotassium(latestReading.potassium);
+      setMoisture(latestReading.moisture);
+      setPh(latestReading.ph);
+    }
     logSimulationEvent({
       farm_id: activeFarm.farm_id,
       event_type: 'YIELD_SIMULATION',

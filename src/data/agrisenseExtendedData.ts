@@ -145,15 +145,15 @@ export const DEFAULT_EQUIPMENT_LISTINGS: EquipmentListing[] = [
     booked_days_offset: [1, 2, 8],
   },
   {
-    id: 'eq-harvester-thanjavur-4',
+    id: 'eq-harvester-namakkal-4',
     name: 'Kubota DC-68G Tracked Combine Harvester',
     name_ta: 'குபோட்டா DC-68G அறுவடை இயந்திரம்',
     category: 'harvester',
     stage_tags: ['harvest'],
-    district: 'Thanjavur',
-    town: 'Papanasam',
+    district: 'Namakkal',
+    town: 'Rasipuram',
     distance_km: 5.1,
-    owner_name: 'Kaveri Custom Hiring Centre',
+    owner_name: 'Namakkal Custom Hiring Centre',
     owner_verified: true,
     phone_masked: '+91 98431 •••62',
     hourly_rate: 2200,
@@ -163,7 +163,7 @@ export const DEFAULT_EQUIPMENT_LISTINGS: EquipmentListing[] = [
     power_hp: 68,
     specs: ['Rubber Crawler Track', 'Wet-Field Capable', '1.98 m Cut Width', 'Operator + Helper'],
     description:
-      'Low grain-loss paddy harvesting ideal for Kaveri delta alluvial clay fields, even under mildly damp field conditions.',
+      'Low grain-loss paddy and millet harvesting ideal for Namakkal district fields, even under mildly damp conditions.',
     rating: 4.9,
     trips_completed: 92,
     availability_status: 'limited',
@@ -224,15 +224,15 @@ export const DEFAULT_EQUIPMENT_LISTINGS: EquipmentListing[] = [
     booked_days_offset: [4, 11],
   },
   {
-    id: 'eq-tractor-thanjavur-7',
+    id: 'eq-tractor-namakkal-7',
     name: 'John Deere 5050D 4WD Tractor (50 HP)',
     name_ta: 'ஜான் டீர் 5050D 4WD டிராக்டர்',
     category: 'tractor',
     stage_tags: ['land_prep', 'sowing', 'harvest'],
-    district: 'Thanjavur',
-    town: 'Kumbakonam',
+    district: 'Namakkal',
+    town: 'Tiruchengode',
     distance_km: 12.8,
-    owner_name: 'Delta Mechanization Hub',
+    owner_name: 'Kolli Mechanization Hub',
     owner_verified: true,
     phone_masked: '+91 94421 •••73',
     hourly_rate: 880,
@@ -278,25 +278,7 @@ export const DEFAULT_EQUIPMENT_LISTINGS: EquipmentListing[] = [
   },
 ];
 
-export const DEFAULT_BOOKING_REQUESTS: EquipmentBookingRequest[] = [
-  {
-    id: 'req-demo-101',
-    equipment_id: 'eq-drone-erode-3',
-    equipment_name: '10L Agri Spraying Drone (DGCA Certified Pilot)',
-    owner_name: 'Kongu Precision AeroFarm',
-    district: 'Erode',
-    start_date: new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
-    duration_count: 2,
-    duration_unit: 'hours',
-    with_operator: true,
-    delivery_option: 'field_delivery',
-    estimated_total: 1900,
-    crop_stage: 'nutrient',
-    notes: 'Waiting for Saturday clear window after expected Thu-Fri rain.',
-    status: 'confirmed_demo',
-    created_at: new Date(Date.now() - 20 * 60 * 60 * 1000).toISOString(),
-  },
-];
+export const DEFAULT_BOOKING_REQUESTS: EquipmentBookingRequest[] = [];
 
 export const FORUM_CATEGORIES_META: Record<
   ForumCategory,
@@ -449,12 +431,12 @@ export const DEFAULT_FORUM_POSTS: ForumPost[] = [
   },
   {
     id: 'post-6',
-    title: 'Combined harvester availability window in Papanasam / Kumbakonam belt',
-    body: 'Our paddy crop hits physiological maturity in about 10 days. Looking for recommendations on tracked harvesters that handle slightly damp alluvial clay cleanly without sinking.',
+    title: 'Combined harvester availability window in Namakkal / Rasipuram belt',
+    body: 'Our crop hits physiological maturity in about 10 days. Looking for recommendations on tracked harvesters that handle slightly damp clay loam cleanly without sinking.',
     category: 'crops',
     scope: 'district',
     state: 'Tamil Nadu',
-    district: 'Thanjavur',
+    district: 'Namakkal',
     crop_tag: 'Paddy (Rice)',
     author: 'Murugesan T.',
     author_initials: 'MT',
@@ -466,10 +448,10 @@ export const DEFAULT_FORUM_POSTS: ForumPost[] = [
     replies: [
       {
         id: 'rep-6',
-        author: 'Kaveri Custom Hiring Centre',
-        district: 'Thanjavur',
+        author: 'Namakkal Custom Hiring Centre',
+        district: 'Namakkal',
         role_tag: 'Equipment Owner',
-        body: 'Our Kubota DC-68G rubber crawler machine works well on damp alluvial clay. Dates around next weekend have limited slots—reserve early if dry weather holds.',
+        body: 'Our Kubota DC-68G rubber crawler machine works well on damp fields. Dates around next weekend have limited slots—reserve early if dry weather holds.',
         created_at: new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString(),
         helpful_count: 5,
       },
@@ -479,10 +461,10 @@ export const DEFAULT_FORUM_POSTS: ForumPost[] = [
 
 export const DEFAULT_SCHEME_PROFILE: SchemeProfile = {
   state: 'Tamil Nadu',
-  land_acres: 4.5,
+  land_acres: 0,
   farmer_category: 'small_marginal',
-  crop_focus: 'oilseeds',
-  irrigation_source: 'borewell_drip',
+  crop_focus: 'mixed',
+  irrigation_source: 'rainfed',
   has_kcc: false,
 };
 

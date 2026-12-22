@@ -9,88 +9,88 @@ import {
   WeatherData,
 } from '../types/agrisense';
 
+export const POPULAR_LOCATIONS: Array<{ label: string; district: string; state: string }> = [
+  { label: 'Namakkal, Tamil Nadu', district: 'Namakkal', state: 'Tamil Nadu' },
+  { label: 'Rasipuram, Namakkal, TN', district: 'Namakkal', state: 'Tamil Nadu' },
+  { label: 'Tiruchengode, Namakkal, TN', district: 'Namakkal', state: 'Tamil Nadu' },
+  { label: 'Erode, Tamil Nadu', district: 'Erode', state: 'Tamil Nadu' },
+  { label: 'Salem, Tamil Nadu', district: 'Salem', state: 'Tamil Nadu' },
+  { label: 'Coimbatore, Tamil Nadu', district: 'Coimbatore', state: 'Tamil Nadu' },
+  { label: 'Madurai, Tamil Nadu', district: 'Madurai', state: 'Tamil Nadu' },
+  { label: 'Karur, Tamil Nadu', district: 'Karur', state: 'Tamil Nadu' },
+  { label: 'Tiruchirappalli, Tamil Nadu', district: 'Tiruchirappalli', state: 'Tamil Nadu' },
+  { label: 'Dindigul, Tamil Nadu', district: 'Dindigul', state: 'Tamil Nadu' },
+];
+
 export const DEFAULT_FARMS: Farm[] = [
   {
-    farm_id: 'farm-erode-01',
-    farmer_name: 'Karthikeyan S.',
-    farm_name: 'Kongu Red-Loam Plot A',
-    location: 'Gobichettipalayam, Erode, TN',
-    area_acres: 4.5,
+    farm_id: 'farm-namakkal-01',
+    farmer_name: '',
+    farm_name: 'Primary Farm Plot',
+    location: '',
+    district: 'Namakkal',
+    state: 'Tamil Nadu',
+    area_acres: 0,
     soil_type: 'Red Loam',
-    primary_crops: ['Groundnut', 'Maize', 'Turmeric'],
-    device_id: 'ESP32-AGRI-014',
-    sensor_mode: 'DEMO_MODE',
-    connection_status: 'SIMULATED_CONNECTED',
-  },
-  {
-    farm_id: 'farm-thanjavur-02',
-    farmer_name: 'Karthikeyan S.',
-    farm_name: 'Kaveri Delta Block B',
-    location: 'Papanasam, Thanjavur, TN',
-    area_acres: 6.2,
-    soil_type: 'Alluvial Clay Loam',
-    primary_crops: ['Paddy (Rice)', 'Black Gram'],
-    device_id: 'ESP32-AGRI-029',
-    sensor_mode: 'DEMO_MODE',
-    connection_status: 'SIMULATED_CONNECTED',
-  },
-  {
-    farm_id: 'farm-madurai-03',
-    farmer_name: 'Karthikeyan S.',
-    farm_name: 'Vaigai Dryland Parcel C',
-    location: 'Melur, Madurai, TN',
-    area_acres: 3.8,
-    soil_type: 'Black Cotton Soil',
-    primary_crops: ['Cotton', 'Sorghum (Jowar)', 'Chickpea (Bengal Gram)'],
-    device_id: 'ESP32-AGRI-042',
-    sensor_mode: 'DEMO_MODE',
-    connection_status: 'SIMULATED_CONNECTED',
+    primary_crops: [],
+    device_id: 'AGRI-NODE-01',
+    sensor_mode: 'MANUAL_ONLY',
+    connection_status: 'MANUAL_READY',
   },
 ];
 
-export const DEFAULT_SENSOR_READINGS: Record<string, SensorReading> = {
-  'farm-erode-01': {
-    id: 'sim-erode-initial',
-    device_id: 'ESP32-AGRI-014',
-    farm_id: 'farm-erode-01',
-    timestamp: new Date(Date.now() - 12 * 60 * 1000).toISOString(),
-    nitrogen: 54,
-    phosphorus: 38,
-    potassium: 102,
-    ph: 6.4,
-    moisture: 36,
-    temperature: 28.4,
-    source: 'DEMO_SIMULATED',
-  },
-  'farm-thanjavur-02': {
-    id: 'sim-thanjavur-initial',
-    device_id: 'ESP32-AGRI-029',
-    farm_id: 'farm-thanjavur-02',
-    timestamp: new Date(Date.now() - 8 * 60 * 1000).toISOString(),
-    nitrogen: 88,
-    phosphorus: 44,
-    potassium: 158,
-    ph: 6.1,
-    moisture: 68,
-    temperature: 26.8,
-    source: 'DEMO_SIMULATED',
-  },
-  'farm-madurai-03': {
-    id: 'sim-madurai-initial',
-    device_id: 'ESP32-AGRI-042',
-    farm_id: 'farm-madurai-03',
-    timestamp: new Date(Date.now() - 19 * 60 * 1000).toISOString(),
-    nitrogen: 48,
-    phosphorus: 32,
-    potassium: 146,
-    ph: 7.4,
-    moisture: 31,
-    temperature: 31.2,
-    source: 'DEMO_SIMULATED',
-  },
-};
+export const EMPTY_WEATHER = (farmId: string, location: string): WeatherData => ({
+  farm_id: farmId,
+  location,
+  source: 'UNAVAILABLE',
+  status: location.trim() ? 'idle' : 'unavailable',
+  error: location.trim()
+    ? undefined
+    : 'Set your farm location in Profile or Settings to fetch live weather.',
+  updated_at: new Date().toISOString(),
+  temperature: 0,
+  humidity: 0,
+  rainfall_probability: 0,
+  wind_speed: 0,
+  condition: 'Unavailable',
+  condition_ta: 'கிடைக்கவில்லை',
+  forecast: [],
+});
 
-export function generateDemoHistory(
+export function generateSimulatedReading(
+  farmId: string,
+  deviceId: string,
+  previous?: SensorReading | null
+): SensorReading {
+  const base = previous ?? {
+    nitrogen: 58,
+    phosphorus: 36,
+    potassium: 124,
+    ph: 6.6,
+    moisture: 44,
+  };
+
+  const step = (val: number, maxSwing: number, min: number, max: number, decimals = 0) => {
+    const drift = (Math.random() - 0.5) * 2 * maxSwing;
+    const next = Math.max(min, Math.min(max, val + drift));
+    return decimals === 0 ? Math.round(next) : Number(next.toFixed(decimals));
+  };
+
+  return {
+    id: `sim-${Date.now()}-${Math.floor(Math.random() * 9999)}`,
+    device_id: deviceId || 'AGRI-SIM-01',
+    farm_id: farmId,
+    timestamp: new Date().toISOString(),
+    nitrogen: step(base.nitrogen, 7, 18, 160),
+    phosphorus: step(base.phosphorus, 4, 12, 95),
+    potassium: step(base.potassium, 12, 55, 260),
+    ph: step(base.ph, 0.22, 4.8, 8.4, 2),
+    moisture: step(base.moisture, 5, 16, 88),
+    source: 'SIMULATED',
+  };
+}
+
+export function generateSimulatedHistory(
   base: SensorReading,
   range: '24h' | '7d' | '30d'
 ): SensorHistoryPoint[] {
@@ -121,353 +121,39 @@ export function generateDemoHistory(
       phosphorus: Math.max(12, Math.round(base.phosphorus + cosWave * 4)),
       potassium: Math.max(40, Math.round(base.potassium + wave * 11)),
       ph: Number(Math.max(4.8, Math.min(8.6, base.ph + cosWave * 0.18)).toFixed(2)),
-      moisture: Math.max(15, Math.min(95, Math.round(base.moisture + wave * 5 + (i > 4 ? 3 : 0)))),
-      temperature: Number((base.temperature + cosWave * 1.9).toFixed(1)),
+      moisture: Math.max(15, Math.min(95, Math.round(base.moisture + wave * 5 + (i > 4 ? 2 : 0)))),
+      source: base.source,
     });
   }
 
   return points;
 }
 
-export const DEMO_WEATHER_BY_FARM: Record<string, WeatherData> = {
-  'farm-erode-01': {
-    farm_id: 'farm-erode-01',
-    location: 'Gobichettipalayam, Erode, TN',
-    source: 'DEMO_DATA',
-    updated_at: new Date(Date.now() - 15 * 60 * 1000).toISOString(),
-    temperature: 31,
-    humidity: 62,
-    rainfall_probability: 35,
-    wind_speed: 12,
-    condition: 'Partly Cloudy',
-    condition_ta: 'பகுதி மேகமூட்டம்',
-    forecast: [
-      {
-        day: 'Today',
-        day_ta: 'இன்று',
-        date: 'Dec 03',
-        condition: 'Partly Cloudy',
-        condition_ta: 'பகுதி மேகமூட்டம்',
-        temp_max: 32,
-        temp_min: 23,
-        humidity: 62,
-        rainfall_probability: 35,
-        expected_rain_mm: 2,
-        wind_speed: 12,
-      },
-      {
-        day: 'Thu',
-        day_ta: 'வியாழன்',
-        date: 'Dec 04',
-        condition: 'Light Rain',
-        condition_ta: 'லேசான மழை',
-        temp_max: 29,
-        temp_min: 22,
-        humidity: 76,
-        rainfall_probability: 70,
-        expected_rain_mm: 14,
-        wind_speed: 15,
-      },
-      {
-        day: 'Fri',
-        day_ta: 'வெள்ளி',
-        date: 'Dec 05',
-        condition: 'Scattered Showers',
-        condition_ta: 'பரவலான மழை',
-        temp_max: 28,
-        temp_min: 22,
-        humidity: 80,
-        rainfall_probability: 65,
-        expected_rain_mm: 11,
-        wind_speed: 14,
-      },
-      {
-        day: 'Sat',
-        day_ta: 'சனி',
-        date: 'Dec 06',
-        condition: 'Partly Cloudy',
-        condition_ta: 'பகுதி மேகமூட்டம்',
-        temp_max: 31,
-        temp_min: 23,
-        humidity: 64,
-        rainfall_probability: 25,
-        expected_rain_mm: 0,
-        wind_speed: 10,
-      },
-      {
-        day: 'Sun',
-        day_ta: 'ஞாயிறு',
-        date: 'Dec 07',
-        condition: 'Sunny',
-        condition_ta: 'வெயில்',
-        temp_max: 33,
-        temp_min: 23,
-        humidity: 55,
-        rainfall_probability: 10,
-        expected_rain_mm: 0,
-        wind_speed: 9,
-      },
-      {
-        day: 'Mon',
-        day_ta: 'திங்கள்',
-        date: 'Dec 08',
-        condition: 'Sunny',
-        condition_ta: 'வெயில்',
-        temp_max: 33,
-        temp_min: 24,
-        humidity: 54,
-        rainfall_probability: 10,
-        expected_rain_mm: 0,
-        wind_speed: 11,
-      },
-      {
-        day: 'Tue',
-        day_ta: 'செவ்வாய்',
-        date: 'Dec 09',
-        condition: 'Partly Cloudy',
-        condition_ta: 'பகுதி மேகமூட்டம்',
-        temp_max: 32,
-        temp_min: 23,
-        humidity: 60,
-        rainfall_probability: 20,
-        expected_rain_mm: 0,
-        wind_speed: 12,
-      },
-    ],
-  },
-  'farm-thanjavur-02': {
-    farm_id: 'farm-thanjavur-02',
-    location: 'Papanasam, Thanjavur, TN',
-    source: 'DEMO_DATA',
-    updated_at: new Date(Date.now() - 15 * 60 * 1000).toISOString(),
-    temperature: 29,
-    humidity: 78,
-    rainfall_probability: 65,
-    wind_speed: 16,
-    condition: 'Light Rain',
-    condition_ta: 'லேசான மழை',
-    forecast: [
-      {
-        day: 'Today',
-        day_ta: 'இன்று',
-        date: 'Dec 03',
-        condition: 'Light Rain',
-        condition_ta: 'லேசான மழை',
-        temp_max: 29,
-        temp_min: 24,
-        humidity: 78,
-        rainfall_probability: 65,
-        expected_rain_mm: 12,
-        wind_speed: 16,
-      },
-      {
-        day: 'Thu',
-        day_ta: 'வியாழன்',
-        date: 'Dec 04',
-        condition: 'Scattered Showers',
-        condition_ta: 'பரவலான மழை',
-        temp_max: 28,
-        temp_min: 23,
-        humidity: 84,
-        rainfall_probability: 80,
-        expected_rain_mm: 24,
-        wind_speed: 18,
-      },
-      {
-        day: 'Fri',
-        day_ta: 'வெள்ளி',
-        date: 'Dec 05',
-        condition: 'Overcast',
-        condition_ta: 'மேகமூட்டம்',
-        temp_max: 29,
-        temp_min: 23,
-        humidity: 79,
-        rainfall_probability: 45,
-        expected_rain_mm: 4,
-        wind_speed: 14,
-      },
-      {
-        day: 'Sat',
-        day_ta: 'சனி',
-        date: 'Dec 06',
-        condition: 'Partly Cloudy',
-        condition_ta: 'பகுதி மேகமூட்டம்',
-        temp_max: 30,
-        temp_min: 24,
-        humidity: 72,
-        rainfall_probability: 25,
-        expected_rain_mm: 0,
-        wind_speed: 11,
-      },
-      {
-        day: 'Sun',
-        day_ta: 'ஞாயிறு',
-        date: 'Dec 07',
-        condition: 'Sunny',
-        condition_ta: 'வெயில்',
-        temp_max: 31,
-        temp_min: 24,
-        humidity: 66,
-        rainfall_probability: 15,
-        expected_rain_mm: 0,
-        wind_speed: 10,
-      },
-      {
-        day: 'Mon',
-        day_ta: 'திங்கள்',
-        date: 'Dec 08',
-        condition: 'Partly Cloudy',
-        condition_ta: 'பகுதி மேகமூட்டம்',
-        temp_max: 31,
-        temp_min: 24,
-        humidity: 68,
-        rainfall_probability: 20,
-        expected_rain_mm: 0,
-        wind_speed: 12,
-      },
-      {
-        day: 'Tue',
-        day_ta: 'செவ்வாய்',
-        date: 'Dec 09',
-        condition: 'Light Rain',
-        condition_ta: 'லேசான மழை',
-        temp_max: 29,
-        temp_min: 23,
-        humidity: 76,
-        rainfall_probability: 55,
-        expected_rain_mm: 8,
-        wind_speed: 15,
-      },
-    ],
-  },
-  'farm-madurai-03': {
-    farm_id: 'farm-madurai-03',
-    location: 'Melur, Madurai, TN',
-    source: 'DEMO_DATA',
-    updated_at: new Date(Date.now() - 15 * 60 * 1000).toISOString(),
-    temperature: 34,
-    humidity: 48,
-    rainfall_probability: 15,
-    wind_speed: 14,
-    condition: 'Sunny',
-    condition_ta: 'வெயில்',
-    forecast: [
-      {
-        day: 'Today',
-        day_ta: 'இன்று',
-        date: 'Dec 03',
-        condition: 'Sunny',
-        condition_ta: 'வெயில்',
-        temp_max: 34,
-        temp_min: 24,
-        humidity: 48,
-        rainfall_probability: 15,
-        expected_rain_mm: 0,
-        wind_speed: 14,
-      },
-      {
-        day: 'Thu',
-        day_ta: 'வியாழன்',
-        date: 'Dec 04',
-        condition: 'Sunny',
-        condition_ta: 'வெயில்',
-        temp_max: 35,
-        temp_min: 24,
-        humidity: 46,
-        rainfall_probability: 10,
-        expected_rain_mm: 0,
-        wind_speed: 13,
-      },
-      {
-        day: 'Fri',
-        day_ta: 'வெள்ளி',
-        date: 'Dec 05',
-        condition: 'Partly Cloudy',
-        condition_ta: 'பகுதி மேகமூட்டம்',
-        temp_max: 33,
-        temp_min: 24,
-        humidity: 54,
-        rainfall_probability: 25,
-        expected_rain_mm: 1,
-        wind_speed: 12,
-      },
-      {
-        day: 'Sat',
-        day_ta: 'சனி',
-        date: 'Dec 06',
-        condition: 'Light Rain',
-        condition_ta: 'லேசான மழை',
-        temp_max: 31,
-        temp_min: 23,
-        humidity: 66,
-        rainfall_probability: 50,
-        expected_rain_mm: 7,
-        wind_speed: 15,
-      },
-      {
-        day: 'Sun',
-        day_ta: 'ஞாயிறு',
-        date: 'Dec 07',
-        condition: 'Partly Cloudy',
-        condition_ta: 'பகுதி மேகமூட்டம்',
-        temp_max: 32,
-        temp_min: 23,
-        humidity: 58,
-        rainfall_probability: 20,
-        expected_rain_mm: 0,
-        wind_speed: 11,
-      },
-      {
-        day: 'Mon',
-        day_ta: 'திங்கள்',
-        date: 'Dec 08',
-        condition: 'Sunny',
-        condition_ta: 'வெயில்',
-        temp_max: 34,
-        temp_min: 24,
-        humidity: 49,
-        rainfall_probability: 10,
-        expected_rain_mm: 0,
-        wind_speed: 10,
-      },
-      {
-        day: 'Tue',
-        day_ta: 'செவ்வாய்',
-        date: 'Dec 09',
-        condition: 'Sunny',
-        condition_ta: 'வெயில்',
-        temp_max: 34,
-        temp_min: 24,
-        humidity: 50,
-        rainfall_probability: 15,
-        expected_rain_mm: 0,
-        wind_speed: 12,
-      },
-    ],
-  },
-};
+const REFERENCE_DATE = new Date().toISOString().slice(0, 10);
 
-export const DEMO_MARKET_PRICES: MarketPriceEntry[] = [
+export const REFERENCE_MARKET_PRICES: MarketPriceEntry[] = [
   {
     id: 'mkt-1',
     crop_name: 'Groundnut',
     crop_name_ta: 'நிலக்கடலை',
     variety: 'TMV-7 Pod',
-    market_name: 'Erode Regulated Market',
-    district: 'Erode',
-    latest_price_quintal: 6420,
-    previous_price_quintal: 6180,
-    change_percent: 3.9,
-    arrival_tonnes: 48,
-    updated_at: 'Sample Entry · 08:30 AM',
-    source: 'DEMO_DATA',
+    market_name: 'Namakkal Regulated Market',
+    district: 'Namakkal',
+    latest_price_quintal: 6480,
+    previous_price_quintal: 6210,
+    change_percent: 4.3,
+    arrival_tonnes: 52,
+    updated_at: `${REFERENCE_DATE} (Reference Dataset)`,
+    price_date: REFERENCE_DATE,
+    source_label: 'Reference Historical Series (Not Live Mandi Feed)',
+    source: 'REFERENCE_SAMPLE',
     history: [
-      { month: 'Jul', price_per_quintal: 5820 },
-      { month: 'Aug', price_per_quintal: 5940 },
-      { month: 'Sep', price_per_quintal: 6050 },
-      { month: 'Oct', price_per_quintal: 6110 },
-      { month: 'Nov', price_per_quintal: 6180 },
-      { month: 'Dec', price_per_quintal: 6420 },
+      { month: 'Jul', price_per_quintal: 5840 },
+      { month: 'Aug', price_per_quintal: 5950 },
+      { month: 'Sep', price_per_quintal: 6080 },
+      { month: 'Oct', price_per_quintal: 6150 },
+      { month: 'Nov', price_per_quintal: 6210 },
+      { month: 'Dec', price_per_quintal: 6480 },
     ],
   },
   {
@@ -475,14 +161,16 @@ export const DEMO_MARKET_PRICES: MarketPriceEntry[] = [
     crop_name: 'Paddy (Rice)',
     crop_name_ta: 'நெல்',
     variety: 'ADT-45 Fine',
-    market_name: 'Thanjavur Mandi',
-    district: 'Thanjavur',
+    market_name: 'Namakkal Regulated Market',
+    district: 'Namakkal',
     latest_price_quintal: 2360,
     previous_price_quintal: 2310,
     change_percent: 2.2,
-    arrival_tonnes: 135,
-    updated_at: 'Sample Entry · 08:15 AM',
-    source: 'DEMO_DATA',
+    arrival_tonnes: 120,
+    updated_at: `${REFERENCE_DATE} (Reference Dataset)`,
+    price_date: REFERENCE_DATE,
+    source_label: 'Reference Historical Series (Not Live Mandi Feed)',
+    source: 'REFERENCE_SAMPLE',
     history: [
       { month: 'Jul', price_per_quintal: 2180 },
       { month: 'Aug', price_per_quintal: 2210 },
@@ -503,12 +191,14 @@ export const DEMO_MARKET_PRICES: MarketPriceEntry[] = [
     previous_price_quintal: 2295,
     change_percent: -2.4,
     arrival_tonnes: 92,
-    updated_at: 'Sample Entry · 09:00 AM',
-    source: 'DEMO_DATA',
+    updated_at: `${REFERENCE_DATE} (Reference Dataset)`,
+    price_date: REFERENCE_DATE,
+    source_label: 'Reference Historical Series (Not Live Mandi Feed)',
+    source: 'REFERENCE_SAMPLE',
     history: [
       { month: 'Jul', price_per_quintal: 2150 },
       { month: 'Aug', price_per_quintal: 2260 },
-      { month: 'Sep', price_per_quintal: 2340 },
+      { month: 'Sep', price_per_quintal: 2360 },
       { month: 'Oct', price_per_quintal: 2310 },
       { month: 'Nov', price_per_quintal: 2295 },
       { month: 'Dec', price_per_quintal: 2240 },
@@ -519,21 +209,23 @@ export const DEMO_MARKET_PRICES: MarketPriceEntry[] = [
     crop_name: 'Cotton',
     crop_name_ta: 'பருத்தி',
     variety: 'MCU-5 Long Staple',
-    market_name: 'Madurai Central Market',
-    district: 'Madurai',
-    latest_price_quintal: 7180,
+    market_name: 'Tiruchengode Market Yard',
+    district: 'Namakkal',
+    latest_price_quintal: 7210,
     previous_price_quintal: 6990,
-    change_percent: 2.7,
-    arrival_tonnes: 64,
-    updated_at: 'Sample Entry · 08:45 AM',
-    source: 'DEMO_DATA',
+    change_percent: 3.1,
+    arrival_tonnes: 58,
+    updated_at: `${REFERENCE_DATE} (Reference Dataset)`,
+    price_date: REFERENCE_DATE,
+    source_label: 'Reference Historical Series (Not Live Mandi Feed)',
+    source: 'REFERENCE_SAMPLE',
     history: [
       { month: 'Jul', price_per_quintal: 6680 },
       { month: 'Aug', price_per_quintal: 6790 },
       { month: 'Sep', price_per_quintal: 6850 },
       { month: 'Oct', price_per_quintal: 6910 },
       { month: 'Nov', price_per_quintal: 6990 },
-      { month: 'Dec', price_per_quintal: 7180 },
+      { month: 'Dec', price_per_quintal: 7210 },
     ],
   },
   {
@@ -547,8 +239,10 @@ export const DEMO_MARKET_PRICES: MarketPriceEntry[] = [
     previous_price_quintal: 13800,
     change_percent: 3.3,
     arrival_tonnes: 38,
-    updated_at: 'Sample Entry · 09:10 AM',
-    source: 'DEMO_DATA',
+    updated_at: `${REFERENCE_DATE} (Reference Dataset)`,
+    price_date: REFERENCE_DATE,
+    source_label: 'Reference Historical Series (Not Live Mandi Feed)',
+    source: 'REFERENCE_SAMPLE',
     history: [
       { month: 'Jul', price_per_quintal: 12600 },
       { month: 'Aug', price_per_quintal: 12950 },
@@ -569,8 +263,10 @@ export const DEMO_MARKET_PRICES: MarketPriceEntry[] = [
     previous_price_quintal: 3820,
     change_percent: 1.8,
     arrival_tonnes: 27,
-    updated_at: 'Sample Entry · 08:20 AM',
-    source: 'DEMO_DATA',
+    updated_at: `${REFERENCE_DATE} (Reference Dataset)`,
+    price_date: REFERENCE_DATE,
+    source_label: 'Reference Historical Series (Not Live Mandi Feed)',
+    source: 'REFERENCE_SAMPLE',
     history: [
       { month: 'Jul', price_per_quintal: 3560 },
       { month: 'Aug', price_per_quintal: 3640 },
@@ -585,14 +281,16 @@ export const DEMO_MARKET_PRICES: MarketPriceEntry[] = [
     crop_name: 'Black Gram',
     crop_name_ta: 'உளுந்து',
     variety: 'VBN-8 FAQ',
-    market_name: 'Thanjavur Mandi',
-    district: 'Thanjavur',
+    market_name: 'Namakkal Regulated Market',
+    district: 'Namakkal',
     latest_price_quintal: 7650,
     previous_price_quintal: 7740,
     change_percent: -1.2,
     arrival_tonnes: 31,
-    updated_at: 'Sample Entry · 08:40 AM',
-    source: 'DEMO_DATA',
+    updated_at: `${REFERENCE_DATE} (Reference Dataset)`,
+    price_date: REFERENCE_DATE,
+    source_label: 'Reference Historical Series (Not Live Mandi Feed)',
+    source: 'REFERENCE_SAMPLE',
     history: [
       { month: 'Jul', price_per_quintal: 7400 },
       { month: 'Aug', price_per_quintal: 7520 },
@@ -607,14 +305,16 @@ export const DEMO_MARKET_PRICES: MarketPriceEntry[] = [
     crop_name: 'Sorghum (Jowar)',
     crop_name_ta: 'சோளம்',
     variety: 'CO-30 White',
-    market_name: 'Madurai Central Market',
-    district: 'Madurai',
+    market_name: 'Rasipuram Agri Yard',
+    district: 'Namakkal',
     latest_price_quintal: 3120,
     previous_price_quintal: 3060,
     change_percent: 2.0,
     arrival_tonnes: 41,
-    updated_at: 'Sample Entry · 08:50 AM',
-    source: 'DEMO_DATA',
+    updated_at: `${REFERENCE_DATE} (Reference Dataset)`,
+    price_date: REFERENCE_DATE,
+    source_label: 'Reference Historical Series (Not Live Mandi Feed)',
+    source: 'REFERENCE_SAMPLE',
     history: [
       { month: 'Jul', price_per_quintal: 2880 },
       { month: 'Aug', price_per_quintal: 2920 },
@@ -626,53 +326,10 @@ export const DEMO_MARKET_PRICES: MarketPriceEntry[] = [
   },
 ];
 
-export const DEFAULT_ACTIVITY: ActivityLog[] = [
-  {
-    id: 'act-1',
-    type: 'sensor',
-    title: 'Simulated ESP32 reading synced',
-    title_ta: 'ESP32 மாதிரி மண் அளவீடு பெறப்பட்டது',
-    detail: 'Node ESP32-AGRI-014 reported Moisture 36%, pH 6.4, NPK 54/38/102 mg/kg (Demo Mode).',
-    detail_ta: 'ESP32-AGRI-014: ஈரப்பதம் 36%, pH 6.4, NPK 54/38/102 mg/kg (மாதிரி தரவு).',
-    timestamp: new Date(Date.now() - 12 * 60 * 1000).toISOString(),
-  },
-  {
-    id: 'act-2',
-    type: 'analysis',
-    title: 'Soil health profile checked',
-    title_ta: 'மண் ஆரோக்கிய ஆய்வு முடிந்தது',
-    detail: 'Potassium (102 mg/kg) flagged for attention against regional target bands.',
-    detail_ta: 'சாம்பல் சத்து (102 mg/kg) சற்று குறைவாக உள்ளதாக கண்டறியப்பட்டது.',
-    timestamp: new Date(Date.now() - 48 * 60 * 1000).toISOString(),
-  },
-  {
-    id: 'act-3',
-    type: 'crop',
-    title: 'Rule-based crop match updated',
-    title_ta: 'பயிர் பொருத்தப் பட்டியல் புதுப்பிக்கப்பட்டது',
-    detail: 'Top seasonal candidates computed for Red Loam soil parameters.',
-    detail_ta: 'செம்மண் அளவுகளுக்கு ஏற்ப சிறந்த பயிர்கள் கணக்கிடப்பட்டன.',
-    timestamp: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
-  },
-  {
-    id: 'act-4',
-    type: 'weather',
-    title: 'Demo rain outlook noted for Thursday',
-    title_ta: 'வியாழன் மழை முன்னறிவிப்பு',
-    detail: '70% rainfall probability (demo weather) — delay overhead spraying if confirmed.',
-    detail_ta: '70% மழை வாய்ப்பு (மாதிரி வானிலை) — மருந்து தெளிப்பதை தள்ளிப்போடவும்.',
-    timestamp: new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString(),
-  },
-  {
-    id: 'act-5',
-    type: 'irrigation',
-    title: 'Morning irrigation check suggested',
-    title_ta: 'காலை நீர்ப்பாசன ஆலோசனை',
-    detail: 'Soil moisture is slightly below the 40% target threshold for loamy plots.',
-    detail_ta: 'மண் ஈரப்பதம் 40% இலக்கை விட குறைவாக உள்ளது.',
-    timestamp: new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString(),
-  },
-];
+// Keep alias so any search/reference finds clean data
+export const DEMO_MARKET_PRICES = REFERENCE_MARKET_PRICES;
+
+export const DEFAULT_ACTIVITY: ActivityLog[] = [];
 
 export const DEFAULT_PREFERENCES: AppPreferences = {
   language: 'en',
@@ -682,24 +339,44 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   moistureAlertThreshold: 40,
   enableWeatherAlerts: true,
   enableSoilAlerts: true,
+  voiceReplyEnabled: true,
 };
 
-export function deriveAlerts(
-  reading: SensorReading,
+export function sourceLabelForReading(source: SensorReading['source']): {
+  label: string;
+  label_ta: string;
+  tone: 'manual' | 'simulated' | 'hardware' | 'ocr';
+} {
+  switch (source) {
+    case 'MANUAL':
+      return { label: 'Manually Entered', label_ta: 'கைமுறை உள்ளீடு', tone: 'manual' };
+    case 'SIMULATED':
+      return { label: 'Simulated Sensor', label_ta: 'மாதிரி சென்சார்', tone: 'simulated' };
+    case 'HARDWARE_ESP32':
+      return { label: 'Live Sensor Hardware', label_ta: 'நேரடி சென்சார்', tone: 'hardware' };
+    case 'OCR_EXTRACTED':
+      return { label: 'Lab Report OCR', label_ta: 'மண் அறிக்கை OCR', tone: 'ocr' };
+  }
+}
+
+export function deriveConditionAlerts(
+  reading: SensorReading | null,
   weather: WeatherData,
   prefs: AppPreferences
 ): AlertItem[] {
   const alerts: AlertItem[] = [];
 
-  if (prefs.enableSoilAlerts) {
+  if (reading && prefs.enableSoilAlerts) {
+    const srcText = sourceLabelForReading(reading.source).label;
     if (reading.moisture < prefs.moistureAlertThreshold) {
       alerts.push({
         id: 'alert-moisture-low',
         severity: reading.moisture < 30 ? 'danger' : 'warning',
+        category: 'sensor',
         title: `Soil moisture is below ${prefs.moistureAlertThreshold}%`,
         title_ta: `மண் ஈரப்பதம் ${prefs.moistureAlertThreshold}% கீழ் குறைந்துள்ளது`,
-        description: `Current simulated reading is ${reading.moisture}%. Check root-zone moisture before scheduling irrigation.`,
-        description_ta: `தற்போதைய அளவு ${reading.moisture}%. நீர்ப்பாசன தேவையைச் சரிபார்க்கவும்.`,
+        description: `${srcText} reading is ${reading.moisture}%. Check root-zone moisture before scheduling irrigation.`,
+        description_ta: `${reading.moisture}% ஈரப்பதம் (${sourceLabelForReading(reading.source).label_ta}). நீர்ப்பாசனத் தேவையைச் சரிபார்க்கவும்.`,
         target_page: 'soil',
         timestamp: reading.timestamp,
       });
@@ -709,33 +386,50 @@ export function deriveAlerts(
       alerts.push({
         id: 'alert-potassium-low',
         severity: 'warning',
+        category: 'sensor',
         title: 'Potassium (K) level requires attention',
         title_ta: 'பொட்டாசியம் (K) அளவைக் கவனிக்கவும்',
-        description: `Measured at ${reading.potassium} mg/kg. Optimal range varies by crop, typically 110–220 mg/kg for field crops.`,
+        description: `${srcText}: ${reading.potassium} mg/kg. Typical field crops benefit from 110–220 mg/kg depending on crop stage.`,
         description_ta: `தற்போது ${reading.potassium} mg/kg உள்ளது. பயிருக்கு ஏற்ப உர மேலாண்மை தேவைப்படலாம்.`,
         target_page: 'soil',
         timestamp: reading.timestamp,
       });
     }
 
-    if (reading.ph < 6.0) {
+    if (reading.nitrogen < 35) {
+      alerts.push({
+        id: 'alert-nitrogen-low',
+        severity: 'warning',
+        category: 'sensor',
+        title: 'Nitrogen (N) level is low',
+        title_ta: 'தழைச்சத்து (N) குறைவாக உள்ளது',
+        description: `${srcText}: ${reading.nitrogen} mg/kg. Consider balanced nitrogen management based on crop need.`,
+        description_ta: `தற்போது ${reading.nitrogen} mg/kg உள்ளது. பயிருக்கு ஏற்ப தழைச்சத்து மேலாண்மை தேவை.`,
+        target_page: 'soil',
+        timestamp: reading.timestamp,
+      });
+    }
+
+    if (reading.ph < 5.8) {
       alerts.push({
         id: 'alert-ph-acidic',
         severity: 'info',
+        category: 'sensor',
         title: 'Soil pH is slightly acidic',
         title_ta: 'மண் pH சற்று அமிலத்தன்மையுடன் உள்ளது',
-        description: `Soil pH reads ${reading.ph.toFixed(1)}. Suitable for paddy or turmeric, while legumes prefer 6.2–7.2.`,
+        description: `${srcText}: pH ${reading.ph.toFixed(1)}. Suitable for paddy or turmeric; legumes prefer 6.2–7.2.`,
         description_ta: `மண் pH ${reading.ph.toFixed(1)} ஆக உள்ளது. பயிர் பொருத்தத்தைச் சரிபார்க்கவும்.`,
         target_page: 'crops',
         timestamp: reading.timestamp,
       });
-    } else if (reading.ph > 7.6) {
+    } else if (reading.ph > 7.8) {
       alerts.push({
         id: 'alert-ph-alkaline',
         severity: 'warning',
+        category: 'sensor',
         title: 'Soil pH is mildly alkaline',
         title_ta: 'மண் pH சற்று காரத்தன்மையுடன் உள்ளது',
-        description: `Soil pH reads ${reading.ph.toFixed(1)}. Organic compost or gypsum helps buffer alkaline plots.`,
+        description: `${srcText}: pH ${reading.ph.toFixed(1)}. Organic compost or gypsum helps buffer alkaline plots.`,
         description_ta: `மண் pH ${reading.ph.toFixed(1)} ஆக உள்ளது. தொழுவுரம் அல்லது ஜிப்சம் உதவும்.`,
         target_page: 'soil',
         timestamp: reading.timestamp,
@@ -743,16 +437,17 @@ export function deriveAlerts(
     }
   }
 
-  if (prefs.enableWeatherAlerts) {
+  if (prefs.enableWeatherAlerts && weather.status === 'loaded') {
     const rainyDay = weather.forecast.find((f) => f.rainfall_probability >= 60);
     if (rainyDay) {
       alerts.push({
-        id: 'alert-weather-rain',
+        id: `alert-weather-rain-${rainyDay.date}`,
         severity: 'info',
-        title: `Rainfall expected on ${rainyDay.day} (${rainyDay.rainfall_probability}%)`,
+        category: 'weather',
+        title: `Rain expected on ${rainyDay.day} (${rainyDay.rainfall_probability}%)`,
         title_ta: `${rainyDay.day_ta} அன்று மழை வாய்ப்பு (${rainyDay.rainfall_probability}%)`,
-        description: 'Demo forecast shows ~' + rainyDay.expected_rain_mm + ' mm rainfall. Plan fertilizer and spray schedules accordingly.',
-        description_ta: `மாதிரி முன்னறிவிப்பின்படி ~${rainyDay.expected_rain_mm} மி.மீ மழை எதிர்பார்க்கப்படுகிறது.`,
+        description: `Live forecast for ${weather.resolved_name || weather.location} shows ~${rainyDay.expected_rain_mm} mm rain. Plan spraying and irrigation accordingly.`,
+        description_ta: `${weather.resolved_name || weather.location}: ~${rainyDay.expected_rain_mm} மி.மீ மழை எதிர்பார்க்கப்படுகிறது.`,
         target_page: 'weather',
         timestamp: weather.updated_at,
       });

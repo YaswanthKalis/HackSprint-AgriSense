@@ -23,7 +23,7 @@ import { useAgriSense } from '../context/AgriSenseContext';
 import { UI_COPY, WEATHER_COND_I18N } from '../i18n/translations';
 
 export const WeatherClimatePage: React.FC = () => {
-  const { weather, latestReading, preferences, systemHealth } = useAgriSense();
+  const { weather, refreshWeather, latestReading, preferences, activeFarm, setActivePage, setSettingsTargetTab } = useAgriSense();
   const lang = preferences.language;
   const isDark = preferences.theme === 'dark';
   const copy = UI_COPY[lang];
@@ -67,13 +67,17 @@ export const WeatherClimatePage: React.FC = () => {
     {
       title: lang === 'ta' ? 'நீர்ப்பாசன ஆலோசனை' : 'Irrigation Considerations',
       body:
-        rainyDays.length > 0 && latestReading.moisture >= 35
+        rainyDays.length > 0 && (latestReading?.moisture ?? 50) >= 35
           ? lang === 'ta'
-            ? `${rainyDays[0].day_ta} அன்று ${rainyDays[0].rainfall_probability}% மழை வாய்ப்பு உள்ளதால், அதிக நீர்ப்பாசனத்தைத் தள்ளிப்போட்டு மண் ஈரப்பதத்தைக் கண்காணிக்கவும்.`
-            : `With ${rainyDays[0].rainfall_probability}% rain probability on ${rainyDays[0].day} (~${rainyDays[0].expected_rain_mm} mm) and current soil moisture at ${latestReading.moisture}%, consider holding heavy irrigation until after the rain window.`
+            ? `${rainyDays[0].day_ta} அன்று ${rainyDays[0].rainfall_probability}% மழை வாய்ப்பு உள்ளதால், அதிக நீர்ப்பாசனத்தைத் தள்ளிப்போடவும்.`
+            : `With ${rainyDays[0].rainfall_probability}% rain probability on ${rainyDays[0].day} (~${rainyDays[0].expected_rain_mm} mm)${
+                latestReading ? ` and soil moisture at ${latestReading.moisture}%` : ''
+              }, consider holding heavy irrigation until after the rain window.`
           : lang === 'ta'
-          ? `வரும் நாட்களில் மழை குறைவாகவும் மண் ஈரப்பதம் ${latestReading.moisture}% ஆகவும் உள்ளதால், காலை வேளையில் சொட்டு நீர்ப்பாசனம் பரிந்துரைக்கப்படுகிறது.`
-          : `Low rainfall expected in the short term with soil moisture at ${latestReading.moisture}%. Early-morning irrigation helps minimize evaporation loss.`,
+          ? `வரும் நாட்களில் மழை குறைவாக உள்ளதால் காலை வேளையில் சொட்டு நீர்ப்பாசனம் பரிந்துரைக்கப்படுகிறது.`
+          : `Low rainfall expected in the short term${
+              latestReading ? ` with soil moisture at ${latestReading.moisture}%` : ''
+            }. Early-morning irrigation helps minimize evaporation loss.`,
     },
     {
       title: lang === 'ta' ? 'மழை சார்ந்த முன்னெச்சரிக்கை' : 'Rainfall Precautions',
@@ -106,20 +110,52 @@ export const WeatherClimatePage: React.FC = () => {
     },
   ];
 
+  if (weather.status !== 'loaded') {
+    return (
+      <div className="agri-card p-8 text-center space-y-3">
+        <h2 className="font-display text-xl font-bold text-[#27332A] dark:text-[#F0F4F0]">
+          {weather.status === 'loading'
+            ? `Fetching live weather for ${activeFarm.location || 'your location'}...`
+            : 'Weather Data Unavailable'}
+        </h2>
+        <p className="text-xs text-[#667568] dark:text-[#96A596] max-w-md mx-auto">
+          {weather.error || 'Please verify your farm location in Profile/Settings and retry.'}
+        </p>
+        <div className="flex justify-center gap-2 pt-2">
+          <button
+            type="button"
+            onClick={() => void refreshWeather()}
+            className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#1E5231] text-white"
+          >
+            Refresh Weather
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSettingsTargetTab('profile');
+              setActivePage('settings');
+            }}
+            className="px-4 py-2 text-xs font-medium rounded-lg border border-[#E0E5DA] dark:border-[#28372D]"
+          >
+            Change Location
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <section className="bg-white dark:bg-[#161E19] border border-[#E2E6DC] dark:border-[#26332A] rounded-lg p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="text-xs font-semibold text-[#245B36] dark:text-[#7BB466]">
-            {systemHealth.weatherApiConfigured
-              ? 'LIVE WEATHER SERVICE'
-              : `${copy.demoDataTag} · SIMULATED WEATHER FORECAST`}
+            LIVE WEATHER FORECAST · {weather.resolved_name || weather.location}
           </div>
           <h2 className="font-display text-xl font-bold text-[#27332A] dark:text-[#F0F4F0] mt-1">
             {weather.location}
           </h2>
           <p className="text-xs text-[#778477] dark:text-[#96A596] mt-1">
-            {copy.weatherDemoSub}
+            Updated {new Date(weather.updated_at).toLocaleTimeString()} · Automatically updates when you change location
           </p>
         </div>
 

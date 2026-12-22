@@ -19,9 +19,9 @@ import { FORUM_CATEGORIES_META } from '../data/agrisenseExtendedData';
 import { ForumCategory, ForumPost, ForumScope } from '../types/agrisense';
 
 function extractDistrict(location: string): string {
-  const known = ['Erode', 'Thanjavur', 'Madurai', 'Salem', 'Coimbatore'];
+  const known = ['Namakkal', 'Erode', 'Madurai', 'Salem', 'Coimbatore', 'Karur'];
   const hit = known.find((d) => location.toLowerCase().includes(d.toLowerCase()));
-  return hit ?? 'Erode';
+  return hit ?? 'Namakkal';
 }
 
 function formatRelativeTime(iso: string): string {
