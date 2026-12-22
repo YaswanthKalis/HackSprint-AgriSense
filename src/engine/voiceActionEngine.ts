@@ -284,11 +284,23 @@ async function playServerTts(text: string, lang: Language): Promise<boolean> {
     for (const chunk of chunks) {
       const url = `/api/tts?lang=${encodeURIComponent(lang)}&text=${encodeURIComponent(chunk)}`;
       const audio = currentAudio;
+      audio.preload = 'auto';
       audio.src = url;
+      audio.load();
       await new Promise<void>((resolve, reject) => {
-        audio.onended = () => resolve();
-        audio.onerror = () => reject(new Error('Audio playback failed'));
-        audio.play().catch(reject);
+        const timeout = window.setTimeout(() => reject(new Error('Audio timeout')), 12000);
+        audio.onended = () => {
+          window.clearTimeout(timeout);
+          resolve();
+        };
+        audio.onerror = () => {
+          window.clearTimeout(timeout);
+          reject(new Error('Audio playback failed'));
+        };
+        audio.play().catch((err) => {
+          window.clearTimeout(timeout);
+          reject(err);
+        });
       });
     }
     return true;
