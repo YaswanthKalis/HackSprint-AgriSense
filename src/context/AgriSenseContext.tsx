@@ -1026,7 +1026,7 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         signedInAt: new Date().toISOString(),
       });
 
-      const defaultDevice = 'AGRI-NODE-01';
+      const defaultDevice = 'agrisense-esp32-01';
       setFarms((prev) =>
         prev.map((f, idx) =>
           idx === 0 || f.farm_id === activeFarmId

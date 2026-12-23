@@ -33,7 +33,7 @@ export const DEFAULT_FARMS: Farm[] = [
     area_acres: 0,
     soil_type: 'Red Loam',
     primary_crops: [],
-    device_id: 'AGRI-NODE-01',
+    device_id: 'agrisense-esp32-01',
     sensor_mode: 'MANUAL_ONLY',
     connection_status: 'MANUAL_READY',
   },
