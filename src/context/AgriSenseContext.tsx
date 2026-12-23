@@ -783,6 +783,8 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   latestReadingRef.current = latestReading;
   const activeFarmRef = useRef(activeFarm);
   activeFarmRef.current = activeFarm;
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
 
   const ingestIncomingSensorReading = useCallback(
     (incoming: SensorReading, showNotification = false) => {
@@ -872,8 +874,18 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setSupabaseError(null);
       setLastSupabaseSyncAt(new Date().toISOString());
 
-      if (readings.length > 0) {
-        const newest = readings[0];
+      const activeSession = sessionRef.current;
+      const sessionStartMs = activeSession?.signedInAt
+        ? new Date(activeSession.signedInAt).getTime()
+        : Number.MAX_SAFE_INTEGER;
+
+      // Only display readings recorded AFTER the user logged in (when sensor data changes)
+      const relevantReadings = activeSession?.isAuthenticated
+        ? readings.filter((r) => new Date(r.timestamp).getTime() >= sessionStartMs)
+        : [];
+
+      if (relevantReadings.length > 0) {
+        const newest = relevantReadings[0];
         setReadingsByFarm((prev) => {
           const cur = prev[farm.farm_id];
           if (cur && new Date(cur.timestamp).getTime() > new Date(newest.timestamp).getTime()) {
@@ -882,7 +894,7 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           return { ...prev, [farm.farm_id]: newest };
         });
 
-        const points: SensorHistoryPoint[] = [...readings]
+        const points: SensorHistoryPoint[] = [...relevantReadings]
           .reverse()
           .map((r) => ({
             label: new Date(r.timestamp).toLocaleTimeString([], {
@@ -976,6 +988,10 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       activeFarmRef.current.farm_id,
       () => activeFarmRef.current.device_id,
       (reading) => {
+        const activeSession = sessionRef.current;
+        if (!activeSession?.isAuthenticated) return;
+        const sessionStartMs = new Date(activeSession.signedInAt).getTime();
+        if (new Date(reading.timestamp).getTime() < sessionStartMs) return;
         ingestIncomingSensorReading(reading, true);
         setLastSupabaseSyncAt(new Date().toISOString());
       }
