@@ -158,6 +158,9 @@ export async function fetchSensorReadingsFromSupabase(
   const client = getSupabaseClient(config);
   if (!client) return { readings: [], error: 'Supabase not configured' };
 
+  const deviceFilter = defaultDeviceId.trim();
+  if (!deviceFilter) return { readings: [] };
+
   const table = config.sensorTable || 'soil_readings';
 
   // Try ordering by recorded_at (Mokxi soil_readings), then created_at, timestamp, id
@@ -169,6 +172,7 @@ export async function fetchSensorReadingsFromSupabase(
     const { data, error } = await client
       .from(table)
       .select('*')
+      .eq('device_id', deviceFilter)
       .order(col, { ascending: false })
       .limit(limit);
 
@@ -181,7 +185,11 @@ export async function fetchSensorReadingsFromSupabase(
   }
 
   if (!rows) {
-    const { data, error } = await client.from(table).select('*').limit(limit);
+    const { data, error } = await client
+      .from(table)
+      .select('*')
+      .eq('device_id', deviceFilter)
+      .limit(limit);
     if (error) {
       return { readings: [], error: error.message || lastError };
     }
@@ -247,25 +255,27 @@ export async function saveSensorReadingToSupabase(
 export function subscribeToSupabaseSensorReadings(
   config: SupabaseConfig,
   defaultFarmId: string,
-  defaultDeviceId: string,
+  getActiveDeviceId: () => string,
   onReading: (reading: SensorReading) => void
 ): () => void {
   const client = getSupabaseClient(config);
   if (!client) return () => {};
 
-  const table = config.sensorTable || 'sensor_readings';
+  const table = config.sensorTable || 'soil_readings';
   const channel: RealtimeChannel = client
     .channel(`agrisense-${table}-${Date.now()}`)
     .on(
       'postgres_changes',
       { event: 'INSERT', schema: 'public', table },
       (payload) => {
+        const activeDeviceId = getActiveDeviceId().trim();
+        if (!activeDeviceId) return;
         const normalized = normalizeSupabaseSensorRow(
           (payload.new ?? {}) as Record<string, unknown>,
           defaultFarmId,
-          defaultDeviceId
+          activeDeviceId
         );
-        if (normalized) {
+        if (normalized && normalized.device_id.toLowerCase() === activeDeviceId.toLowerCase()) {
           onReading(normalized);
         }
       }
@@ -516,5 +526,91 @@ export async function fetchSavedRecommendationsFromSupabase(
     return data.map((d: any) => d.payload as CropRecommendation);
   } catch {
     return null;
+  }
+}
+
+export async function upsertUserToSupabase(
+  config: SupabaseConfig,
+  user: {
+    user_id: string;
+    display_name: string;
+    email?: string;
+    mode: 'guest' | 'farmer';
+    location: string;
+    farm_id: string;
+    device_id: string;
+  }
+): Promise<void> {
+  const client = getSupabaseClient(config);
+  if (!client) return;
+  try {
+    await client.from('users').upsert(
+      {
+        user_id: user.user_id,
+        display_name: user.display_name,
+        email: user.email ?? null,
+        mode: user.mode,
+        location: user.location,
+        farm_id: user.farm_id,
+        device_id: user.device_id,
+        last_login_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id' }
+    );
+  } catch {
+    // optional table
+  }
+}
+
+export async function insertUserLoginLogToSupabase(
+  config: SupabaseConfig,
+  log: {
+    user_id: string;
+    display_name: string;
+    email?: string;
+    mode: 'guest' | 'farmer';
+    location: string;
+    device_id: string;
+    event: 'SIGN_IN' | 'SIGN_OUT';
+  }
+): Promise<void> {
+  const client = getSupabaseClient(config);
+  if (!client) return;
+  try {
+    await client.from('user_login_logs').insert({
+      id: `ulog-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      user_id: log.user_id,
+      display_name: log.display_name,
+      email: log.email ?? null,
+      mode: log.mode,
+      location: log.location,
+      device_id: log.device_id,
+      event: log.event,
+      created_at: new Date().toISOString(),
+    });
+  } catch {
+    // optional table
+  }
+}
+
+export async function insertSensorLogToSupabase(
+  config: SupabaseConfig,
+  log: {
+    id: string;
+    user_id: string;
+    farm_id: string;
+    device_id: string;
+    event_type: string;
+    title: string;
+    payload: Record<string, unknown>;
+    created_at: string;
+  }
+): Promise<void> {
+  const client = getSupabaseClient(config);
+  if (!client) return;
+  try {
+    await client.from('sensor_logs').upsert(log, { onConflict: 'id' });
+  } catch {
+    // optional table
   }
 }

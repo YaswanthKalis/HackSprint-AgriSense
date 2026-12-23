@@ -105,6 +105,44 @@ create table if not exists public.activity_logs (
   timestamp timestamptz not null default now()
 );
 
+-- 8. Users Table
+create table if not exists public.users (
+  user_id text primary key,
+  display_name text not null default 'Farmer',
+  email text,
+  mode text not null default 'guest',
+  location text not null default '',
+  farm_id text not null default 'farm-namakkal-01',
+  device_id text not null default 'AGRI-NODE-01',
+  last_login_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
+);
+
+-- 9. User Login / Session Audit Log Table
+create table if not exists public.user_login_logs (
+  id text primary key,
+  user_id text not null,
+  display_name text not null default 'Farmer',
+  email text,
+  mode text not null default 'guest',
+  location text not null default '',
+  device_id text not null default 'AGRI-NODE-01',
+  event text not null default 'SIGN_IN',
+  created_at timestamptz not null default now()
+);
+
+-- 10. Sensor & System Event Logs Table
+create table if not exists public.sensor_logs (
+  id text primary key,
+  user_id text not null default 'anonymous',
+  farm_id text not null default 'farm-namakkal-01',
+  device_id text not null default 'AGRI-NODE-01',
+  event_type text not null,
+  title text not null,
+  payload jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
 -- Grant table & sequence privileges + permissive RLS policies for anon/authenticated
 grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on all tables in schema public to anon, authenticated;
@@ -117,6 +155,9 @@ alter table public.equipment_bookings enable row level security;
 alter table public.farmer_market_prices enable row level security;
 alter table public.saved_recommendations enable row level security;
 alter table public.activity_logs enable row level security;
+alter table public.users enable row level security;
+alter table public.user_login_logs enable row level security;
+alter table public.sensor_logs enable row level security;
 
 do $$
 declare
@@ -129,7 +170,10 @@ begin
     'equipment_bookings',
     'farmer_market_prices',
     'saved_recommendations',
-    'activity_logs'
+    'activity_logs',
+    'users',
+    'user_login_logs',
+    'sensor_logs'
   ]
   loop
     execute format('drop policy if exists "Allow anon all on %I" on public.%I;', tbl, tbl);

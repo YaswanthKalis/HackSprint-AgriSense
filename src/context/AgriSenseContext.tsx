@@ -19,6 +19,8 @@ import {
   getDefaultSupabaseConfig,
   insertActivityToSupabase,
   insertFarmerPriceToSupabase,
+  insertSensorLogToSupabase,
+  insertUserLoginLogToSupabase,
   isSupabaseConfigured,
   removeSavedRecommendationFromSupabase,
   saveRecommendationToSupabase,
@@ -28,6 +30,7 @@ import {
   upsertBookingToSupabase,
   upsertFarmToSupabase,
   upsertForumPostToSupabase,
+  upsertUserToSupabase,
 } from '../lib/supabaseClient';
 import {
   DEFAULT_BOOKING_REQUESTS,
@@ -699,14 +702,29 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [supabaseConfig, activeFarm.farm_id]
   );
 
-  const logSimulationEvent = useCallback((entry: Omit<SimulationLogRecord, 'created_at'>) => {
-    const full: SimulationLogRecord = {
-      ...entry,
-      id: `log-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-      created_at: new Date().toISOString(),
-    };
-    setSimulationLogs((prev) => [full, ...prev].slice(0, 30));
-  }, []);
+  const logSimulationEvent = useCallback(
+    (entry: Omit<SimulationLogRecord, 'created_at'>) => {
+      const id = `log-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const createdAt = new Date().toISOString();
+      const full: SimulationLogRecord = {
+        ...entry,
+        id,
+        created_at: createdAt,
+      };
+      setSimulationLogs((prev) => [full, ...prev].slice(0, 30));
+      void insertSensorLogToSupabase(supabaseConfig, {
+        id,
+        user_id: session?.email || session?.displayName || 'anonymous',
+        farm_id: entry.farm_id,
+        device_id: activeFarmRef.current.device_id,
+        event_type: entry.event_type,
+        title: entry.title,
+        payload: entry.payload,
+        created_at: createdAt,
+      });
+    },
+    [supabaseConfig, session?.email, session?.displayName]
+  );
 
   // Manual soil reading entry (works independently and syncs to Supabase when configured)
   const saveManualReading = useCallback(
@@ -859,7 +877,7 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   );
 
   const syncFromSupabase = useCallback(
-    async (silent = false, overrideConfig?: SupabaseConfig) => {
+    async (silent = false, overrideConfig?: SupabaseConfig, overrideDeviceId?: string) => {
       const cfg = overrideConfig ?? supabaseConfig;
       if (!isSupabaseConfigured(cfg)) {
         setSupabaseStatus('disconnected');
@@ -869,11 +887,12 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
       if (!silent) setSupabaseStatus('connecting');
       const farm = activeFarmRef.current;
+      const targetDeviceId = (overrideDeviceId ?? farm.device_id).trim();
 
       const { readings, error } = await fetchSensorReadingsFromSupabase(
         cfg,
         farm.farm_id,
-        farm.device_id,
+        targetDeviceId,
         60
       );
 
@@ -937,22 +956,18 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
       }
 
-      // Sync app tables if present in Supabase
-      const [remoteFarms, remotePosts, remoteBookings, remotePrices, remoteRecs, remoteActs] =
+      // Sync shared app tables if present in Supabase (do not overwrite active user's farm/device_id)
+      const [remotePosts, remoteBookings, remotePrices, remoteActs] =
         await Promise.all([
-          fetchFarmsFromSupabase(cfg),
           fetchForumPostsFromSupabase(cfg),
           fetchBookingsFromSupabase(cfg),
           fetchFarmerPricesFromSupabase(cfg),
-          fetchSavedRecommendationsFromSupabase(cfg, farm.farm_id),
           fetchActivitiesFromSupabase(cfg),
         ]);
 
-      if (remoteFarms && remoteFarms.length > 0) setFarms(remoteFarms);
       if (remotePosts && remotePosts.length > 0) setForumPosts(remotePosts);
       if (remoteBookings && remoteBookings.length > 0) setBookingRequests(remoteBookings);
       if (remotePrices && remotePrices.length > 0) setFarmerMarketPrices(remotePrices);
-      if (remoteRecs && remoteRecs.length > 0) setSavedRecommendations(remoteRecs);
       if (remoteActs && remoteActs.length > 0) setActivities(remoteActs);
 
       if (!silent) {
@@ -994,7 +1009,7 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const unsubscribe = subscribeToSupabaseSensorReadings(
       supabaseConfig,
       activeFarmRef.current.farm_id,
-      activeFarmRef.current.device_id,
+      () => activeFarmRef.current.device_id,
       (reading) => {
         ingestIncomingSensorReading(reading, true);
         setLastSupabaseSyncAt(new Date().toISOString());
@@ -1023,17 +1038,30 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }) => {
       const cleanLoc = params.location.trim();
       const cleanName = params.displayName?.trim() || '';
+      const cleanEmail = params.email?.trim() || undefined;
+      const displayName = cleanName || (params.mode === 'guest' ? 'Farmer Guest' : 'Farmer');
       const district = sanitizeDistrict(cleanLoc);
+      const userId = cleanEmail || `${params.mode}-${displayName.toLowerCase().replace(/\s+/g, '-')}`;
+
+      // Clear previous user's sensor readings, logs, and notifications so new user starts empty
+      setReadingsByFarm({});
+      setExtra24hPoints({});
+      setSimulationLogs([]);
+      setNotifications([]);
+      setSavedRecommendations([]);
+      setActivities(DEFAULT_ACTIVITY);
+      setLastReportGeneratedAt(null);
 
       setSession({
         isAuthenticated: true,
         mode: params.mode,
-        displayName: cleanName || (params.mode === 'guest' ? 'Farmer Guest' : 'Farmer'),
+        displayName,
         location: cleanLoc,
-        email: params.email?.trim() || undefined,
+        email: cleanEmail,
         signedInAt: new Date().toISOString(),
       });
 
+      const defaultDevice = 'AGRI-NODE-01';
       setFarms((prev) =>
         prev.map((f, idx) =>
           idx === 0 || f.farm_id === activeFarmId
@@ -1053,10 +1081,32 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                   : 'Tamil Nadu',
                 soil_type: params.soilType ?? f.soil_type,
                 area_acres: params.areaAcres && params.areaAcres > 0 ? params.areaAcres : f.area_acres,
+                device_id: defaultDevice,
+                sensor_mode: 'MANUAL_ONLY',
+                connection_status: 'MANUAL_READY',
               }
             : f
         )
       );
+
+      void upsertUserToSupabase(supabaseConfig, {
+        user_id: userId,
+        display_name: displayName,
+        email: cleanEmail,
+        mode: params.mode,
+        location: cleanLoc,
+        farm_id: activeFarmId,
+        device_id: defaultDevice,
+      });
+      void insertUserLoginLogToSupabase(supabaseConfig, {
+        user_id: userId,
+        display_name: displayName,
+        email: cleanEmail,
+        mode: params.mode,
+        location: cleanLoc,
+        device_id: defaultDevice,
+        event: 'SIGN_IN',
+      });
 
       if (params.areaAcres && params.areaAcres > 0) {
         setSchemeProfile((prev) => ({ ...prev, land_acres: params.areaAcres! }));
@@ -1079,12 +1129,37 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   );
 
   const signOut = useCallback(() => {
+    if (session) {
+      const userId =
+        session.email || `${session.mode}-${session.displayName.toLowerCase().replace(/\s+/g, '-')}`;
+      void insertUserLoginLogToSupabase(supabaseConfig, {
+        user_id: userId,
+        display_name: session.displayName,
+        email: session.email,
+        mode: session.mode,
+        location: activeFarm.location || session.location || '',
+        device_id: activeFarm.device_id,
+        event: 'SIGN_OUT',
+      });
+    }
+    setReadingsByFarm({});
+    setExtra24hPoints({});
+    setSimulationLogs([]);
+    setNotifications([]);
+    setSavedRecommendations([]);
+    setActivities(DEFAULT_ACTIVITY);
+    setLastReportGeneratedAt(null);
+    setFarms(DEFAULT_FARMS);
+    setActiveFarmId(DEFAULT_FARMS[0].farm_id);
     setSession(null);
     setActivePageRaw('overview');
-  }, []);
+  }, [session, supabaseConfig, activeFarm.location, activeFarm.device_id]);
 
   const updateActiveFarm = useCallback(
     (updated: Partial<Farm>) => {
+      const deviceChanged =
+        updated.device_id !== undefined && updated.device_id.trim() !== activeFarm.device_id;
+
       setFarms((prev) =>
         prev.map((f) => {
           if (f.farm_id !== activeFarm.farm_id) return f;
@@ -1092,10 +1167,23 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           if (updated.location !== undefined) {
             next.district = sanitizeDistrict(updated.location);
           }
+          if (deviceChanged) {
+            next.sensor_mode = 'MANUAL_ONLY';
+            next.connection_status = 'MANUAL_READY';
+          }
           void upsertFarmToSupabase(supabaseConfig, next);
           return next;
         })
       );
+      if (deviceChanged && updated.device_id !== undefined) {
+        setReadingsByFarm((prev) => {
+          const next = { ...prev };
+          delete next[activeFarm.farm_id];
+          return next;
+        });
+        setExtra24hPoints((prev) => ({ ...prev, [activeFarm.farm_id]: [] }));
+        void syncFromSupabase(false, undefined, updated.device_id.trim());
+      }
       if (updated.farmer_name !== undefined && session) {
         setSession((prev) =>
           prev ? { ...prev, displayName: updated.farmer_name!.trim() || prev.displayName } : prev
@@ -1105,7 +1193,7 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         void refreshWeather(updated.location);
       }
     },
-    [activeFarm.farm_id, refreshWeather, session, supabaseConfig]
+    [activeFarm.farm_id, activeFarm.device_id, refreshWeather, session, supabaseConfig, syncFromSupabase]
   );
 
   const updateFarmLocation = useCallback(

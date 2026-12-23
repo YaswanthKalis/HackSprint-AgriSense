@@ -370,6 +370,8 @@ export const SettingsPage: React.FC = () => {
               onSubmit={async (e) => {
                 e.preventDefault();
                 setSbSaving(true);
+                const cleanDev = deviceId.trim() || 'AGRI-NODE-01';
+                updateActiveFarm({ device_id: cleanDev });
                 await updateSupabaseConfig({
                   url: sbUrl,
                   anonKey: sbAnonKey,
@@ -418,10 +420,8 @@ export const SettingsPage: React.FC = () => {
                   <input
                     type="text"
                     value={deviceId}
-                    onChange={(e) => {
-                      setDeviceId(e.target.value);
-                      updateActiveFarm({ device_id: e.target.value });
-                    }}
+                    onChange={(e) => setDeviceId(e.target.value)}
+                    placeholder="e.g. agrisense-esp32-01"
                     className="mt-1 w-full px-3 py-2 text-sm font-mono bg-[#F3F5F0] dark:bg-[#19231C] border border-[#E0E5DA] dark:border-[#28372D] rounded-lg"
                   />
                 </label>
