@@ -181,5 +181,10 @@ begin
   end loop;
 end $$;
 
--- Enable Realtime on soil_readings so Mokxi / ESP32 updates appear instantly
-alter publication supabase_realtime add table public.soil_readings;
+-- Enable Realtime on soil_readings so Mokxi / ESP32 updates appear instantly (idempotent)
+do $$
+begin
+  alter publication supabase_realtime add table public.soil_readings;
+exception
+  when duplicate_object then null;
+end $$;
