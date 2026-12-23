@@ -51,9 +51,9 @@ The platform aims to transform fragmented agricultural data into understandable 
 | Name | Roll Number | Role |
 |:---|:---:|:---|
 | **Yaswanth Kalis P** | 7376252AD377 | Team Lead, Development and Integration |
-| Bharani T | 7376252AD131 | Frontend Development UI/UX Design and Frontend Support |
+| Bharani T | 7376252AD131 | Backend Development and Database Management  |
 | Kowsalya P | 7376252AD219 |  AIML Development |
-| Sivakani C J | 7376252AD338 | Backend Development and Database Management |
+| Sivakani C J | 7376252AD338 | Frontend Development UI/UX Design and Frontend Support |
 | Subhashini J | 7376252AD345 | Feature Integration and Project Coordination  |
 | Yuvaraj N | 7376252AD380 |  Research, Documentation and Testing |
 
