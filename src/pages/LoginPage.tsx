@@ -169,7 +169,7 @@ export const LoginPage: React.FC = () => {
               Smarter Farming. Better Harvests.
             </h1>
             <p className="text-sm text-[#D7E2D7] leading-relaxed">
-              Live location-based weather, manual &amp; simulated NPK soil tracking, crop price selling guidance, equipment rental, community forum, and a multilingual voice assistant.
+              Live location-based weather, manual &amp; live sensor NPK soil tracking, crop price selling guidance, equipment rental, community forum, and a multilingual voice assistant.
             </p>
           </div>
 

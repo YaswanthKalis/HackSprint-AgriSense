@@ -57,78 +57,6 @@ export const EMPTY_WEATHER = (farmId: string, location: string): WeatherData => 
   forecast: [],
 });
 
-export function generateSimulatedReading(
-  farmId: string,
-  deviceId: string,
-  previous?: SensorReading | null
-): SensorReading {
-  const base = previous ?? {
-    nitrogen: 58,
-    phosphorus: 36,
-    potassium: 124,
-    ph: 6.6,
-    moisture: 44,
-  };
-
-  const step = (val: number, maxSwing: number, min: number, max: number, decimals = 0) => {
-    const drift = (Math.random() - 0.5) * 2 * maxSwing;
-    const next = Math.max(min, Math.min(max, val + drift));
-    return decimals === 0 ? Math.round(next) : Number(next.toFixed(decimals));
-  };
-
-  return {
-    id: `sim-${Date.now()}-${Math.floor(Math.random() * 9999)}`,
-    device_id: deviceId || 'AGRI-SIM-01',
-    farm_id: farmId,
-    timestamp: new Date().toISOString(),
-    nitrogen: step(base.nitrogen, 7, 18, 160),
-    phosphorus: step(base.phosphorus, 4, 12, 95),
-    potassium: step(base.potassium, 12, 55, 260),
-    ph: step(base.ph, 0.22, 4.8, 8.4, 2),
-    moisture: step(base.moisture, 5, 16, 88),
-    source: 'SIMULATED',
-  };
-}
-
-export function generateSimulatedHistory(
-  base: SensorReading,
-  range: '24h' | '7d' | '30d'
-): SensorHistoryPoint[] {
-  const count = range === '24h' ? 12 : range === '7d' ? 7 : 10;
-  const points: SensorHistoryPoint[] = [];
-  const now = Date.now();
-
-  for (let i = count - 1; i >= 0; i--) {
-    const offsetMs =
-      range === '24h'
-        ? i * 2 * 60 * 60 * 1000
-        : range === '7d'
-        ? i * 24 * 60 * 60 * 1000
-        : i * 3 * 24 * 60 * 60 * 1000;
-    const d = new Date(now - offsetMs);
-    const wave = Math.sin(i * 0.75);
-    const cosWave = Math.cos(i * 0.55);
-
-    const label =
-      range === '24h'
-        ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        : d.toLocaleDateString([], { month: 'short', day: 'numeric' });
-
-    points.push({
-      label,
-      timestamp: d.toISOString(),
-      nitrogen: Math.max(15, Math.round(base.nitrogen + wave * 6)),
-      phosphorus: Math.max(12, Math.round(base.phosphorus + cosWave * 4)),
-      potassium: Math.max(40, Math.round(base.potassium + wave * 11)),
-      ph: Number(Math.max(4.8, Math.min(8.6, base.ph + cosWave * 0.18)).toFixed(2)),
-      moisture: Math.max(15, Math.min(95, Math.round(base.moisture + wave * 5 + (i > 4 ? 2 : 0)))),
-      source: base.source,
-    });
-  }
-
-  return points;
-}
-
 const REFERENCE_DATE = new Date().toISOString().slice(0, 10);
 
 export const REFERENCE_MARKET_PRICES: MarketPriceEntry[] = [
@@ -345,15 +273,13 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
 export function sourceLabelForReading(source: SensorReading['source']): {
   label: string;
   label_ta: string;
-  tone: 'manual' | 'simulated' | 'hardware' | 'ocr';
+  tone: 'manual' | 'hardware' | 'ocr';
 } {
   switch (source) {
     case 'MANUAL':
       return { label: 'Manually Entered', label_ta: 'கைமுறை உள்ளீடு', tone: 'manual' };
-    case 'SIMULATED':
-      return { label: 'Simulated Sensor', label_ta: 'மாதிரி சென்சார்', tone: 'simulated' };
     case 'HARDWARE_ESP32':
-      return { label: 'Live Sensor Hardware', label_ta: 'நேரடி சென்சார்', tone: 'hardware' };
+      return { label: 'Live Sensor (Supabase / Hardware)', label_ta: 'நேரடி சென்சார்', tone: 'hardware' };
     case 'OCR_EXTRACTED':
       return { label: 'Lab Report OCR', label_ta: 'மண் அறிக்கை OCR', tone: 'ocr' };
   }

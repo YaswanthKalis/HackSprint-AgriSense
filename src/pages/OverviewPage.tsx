@@ -12,8 +12,6 @@ import {
   Info,
   Landmark,
   MapPin,
-  Pause,
-  Play,
   RefreshCw,
   SlidersHorizontal,
   Sparkles,
@@ -37,11 +35,8 @@ export const OverviewPage: React.FC = () => {
     activeFarm,
     latestReading,
     hasUserSoilData,
-    simulateNewReading,
-    autoSimEnabled,
-    toggleAutoSim,
-    autoSimIntervalSec,
-    simTickCount,
+    supabaseStatus,
+    syncFromSupabase,
     weather,
     refreshWeather,
     notifications,
@@ -109,8 +104,8 @@ export const OverviewPage: React.FC = () => {
         },
         {
           label: copy.soilPh,
-          value: latestReading.ph.toFixed(1),
-          pct: Math.min(100, Math.round(((latestReading.ph - 4.0) / 5.0) * 100)),
+          value: latestReading.ph.toFixed(2),
+          pct: Math.min(100, Math.max(0, Math.round((latestReading.ph / 14) * 100))),
           target: '6.0 – 7.5 pH',
           ok: latestReading.ph >= 6.0 && latestReading.ph <= 7.5,
         },
@@ -129,10 +124,10 @@ export const OverviewPage: React.FC = () => {
                 <span>{activeFarm.location || 'Location not set'}</span>
               </span>
 
-              {autoSimEnabled && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#D99026]/90 text-[#1D1302] font-bold">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#1D1302] animate-ping" />
-                  <span>Simulated Stream Active · {autoSimIntervalSec}s ({simTickCount} ticks)</span>
+              {supabaseStatus === 'connected' && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#6EE79A]/20 border border-[#6EE79A]/40 text-[#D8F5DF] font-semibold">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#6EE79A] live-dot" />
+                  <span>Supabase Sensor Connected</span>
                 </span>
               )}
             </div>
@@ -148,24 +143,18 @@ export const OverviewPage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
               type="button"
-              onClick={() => simulateNewReading(false)}
+              onClick={() => {
+                if (supabaseStatus === 'connected') {
+                  void syncFromSupabase(false);
+                } else {
+                  setSettingsTargetTab('sensors');
+                  setActivePage('settings');
+                }
+              }}
               className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-lg bg-white text-[#1E5231] hover:bg-[#F3F7F2] shadow-sm transition-colors whitespace-nowrap"
             >
               <RefreshCw className="w-4 h-4" />
-              <span>{copy.simulateReading}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleAutoSim}
-              className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-lg border transition-colors whitespace-nowrap ${
-                autoSimEnabled
-                  ? 'bg-[#D99026] border-[#F0B452] text-[#1D1302] hover:bg-[#C6811E]'
-                  : 'bg-white/12 border-white/25 text-white hover:bg-white/20 backdrop-blur-sm'
-              }`}
-            >
-              {autoSimEnabled ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-              <span>{autoSimEnabled ? 'Pause Simulation' : 'Auto-Stream Sim'}</span>
+              <span>{supabaseStatus === 'connected' ? 'Sync Sensor' : 'Connect Supabase'}</span>
             </button>
 
             <button
@@ -234,21 +223,21 @@ export const OverviewPage: React.FC = () => {
                 : 'No Data Recorded'}
             </div>
             <div className="text-xs text-[#C7DACB] mt-0.5">
-              {autoSimEnabled
-                ? `Streaming every ${autoSimIntervalSec}s`
-                : latestReading?.source === 'SIMULATED'
-                ? 'Simulated (not physical sensor)'
+              {latestReading?.source === 'HARDWARE_ESP32'
+                ? 'Live from Mokxi / Supabase sensor'
                 : latestReading?.source === 'MANUAL'
                 ? 'Entered by farmer'
-                : 'Enter manually or start sim'}
+                : latestReading?.source === 'OCR_EXTRACTED'
+                ? 'Extracted from Soil Health Card'
+                : 'Enter manually or connect Supabase'}
             </div>
           </div>
         </div>
       </section>
 
-      {/* B. Key Soil Metrics (N, P, K, Soil Moisture — NO Soil Temperature) */}
+      {/* B. Key Soil Metrics (N, P, K, Soil Moisture, Soil pH — NO Soil Temperature) */}
       {latestReading ? (
-        <section aria-label="Key Soil Metrics" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <section aria-label="Key Soil Metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
           {[
             {
               label: copy.nitrogen,
@@ -301,6 +290,23 @@ export const OverviewPage: React.FC = () => {
                   ? 'text-[#D99026]'
                   : 'text-[#245B36] dark:text-[#7BB466]',
             },
+            {
+              label: copy.soilPh,
+              value: latestReading.ph.toFixed(2),
+              unit: 'pH',
+              badge: 'pH',
+              badgeCls: 'bg-[#5A5F8A]/12 text-[#454A75] dark:text-[#B3B8E3]',
+              status:
+                latestReading.ph < 6.0
+                  ? 'Acidic'
+                  : latestReading.ph > 7.5
+                  ? 'Alkaline'
+                  : copy.statusAdequate,
+              statusCls:
+                latestReading.ph < 6.0 || latestReading.ph > 7.5
+                  ? 'text-[#D99026]'
+                  : 'text-[#245B36] dark:text-[#7BB466]',
+            },
           ].map((m) => (
             <div key={m.label} className="agri-card agri-card-interactive p-5">
               <div className="flex items-center justify-between text-xs font-medium text-[#667568] dark:text-[#96A596]">
@@ -331,10 +337,10 @@ export const OverviewPage: React.FC = () => {
               No Soil Measurements Recorded Yet
             </div>
             <h3 className="font-display text-lg font-bold text-[#1F2B22] dark:text-[#F0F4F0]">
-              Enter Your Soil Values (NPK &amp; Moisture) or Start Sensor Simulation
+              Enter Your Soil Values (NPK &amp; Moisture) or Connect Supabase Sensor
             </h3>
             <p className="text-xs text-[#667568] dark:text-[#96A596] max-w-2xl">
-              AgriSense never displays arbitrary default measurements as your soil data. Enter your values manually, scan a Soil Health Card, or start simulated sensor streaming.
+              AgriSense only displays real measurements from your Mokxi/ESP32 Supabase sensor or values you enter directly. Enter your values manually, scan a Soil Health Card, or connect Supabase.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -348,11 +354,18 @@ export const OverviewPage: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={toggleAutoSim}
+              onClick={() => {
+                if (supabaseStatus === 'connected') {
+                  void syncFromSupabase(false);
+                } else {
+                  setSettingsTargetTab('sensors');
+                  setActivePage('settings');
+                }
+              }}
               className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-lg border border-[#E0E5DA] dark:border-[#28372D] bg-[#F3F5F0] dark:bg-[#1B251E] hover:border-[#1E5231]"
             >
-              <Play className="w-4 h-4 text-[#1E5231] dark:text-[#7CD397]" />
-              <span>Start Sensor Simulation</span>
+              <RefreshCw className="w-4 h-4 text-[#1E5231] dark:text-[#7CD397]" />
+              <span>{supabaseStatus === 'connected' ? 'Sync Supabase Sensor' : 'Connect Supabase Sensor'}</span>
             </button>
           </div>
         </section>
@@ -417,7 +430,7 @@ export const OverviewPage: React.FC = () => {
               </div>
             ) : (
               <div className="py-10 text-center text-xs text-[#778477] dark:text-[#96A596]">
-                Submit your NPK and moisture values or activate Simulation Mode to view the Soil Health Summary.
+                Submit your NPK, pH, and moisture values or connect your Supabase sensor to view the Soil Health Summary.
               </div>
             )}
           </div>
@@ -706,7 +719,7 @@ export const OverviewPage: React.FC = () => {
           <div className="mt-3 divide-y divide-[#E2E6DC] dark:divide-[#26332A]">
             {activities.length === 0 ? (
               <p className="py-6 text-xs text-[#778477] dark:text-[#96A596]">
-                Your recorded actions (manual soil entries, simulated readings, bookings, and reports) will be listed here.
+                Your recorded actions (manual soil entries, live sensor readings, bookings, and reports) will be listed here.
               </p>
             ) : (
               activities.slice(0, 5).map((item) => (

@@ -79,7 +79,7 @@ export const ReportsPage: React.FC = () => {
   if (!latestReading) {
     missingFields.push({
       label: 'Soil Readings (N, P, K, Moisture)',
-      actionLabel: 'Enter / Simulate Soil Data',
+      actionLabel: 'Enter Soil Data',
       onFix: () => setActivePage('soil'),
     });
   }

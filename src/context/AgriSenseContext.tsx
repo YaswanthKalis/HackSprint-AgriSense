@@ -5,10 +5,30 @@ import {
   DEFAULT_PREFERENCES,
   EMPTY_WEATHER,
   deriveConditionAlerts,
-  generateSimulatedHistory,
-  generateSimulatedReading,
   sourceLabelForReading,
 } from '../data/agrisenseData';
+import {
+  SupabaseConfig,
+  fetchActivitiesFromSupabase,
+  fetchBookingsFromSupabase,
+  fetchFarmerPricesFromSupabase,
+  fetchFarmsFromSupabase,
+  fetchForumPostsFromSupabase,
+  fetchSavedRecommendationsFromSupabase,
+  fetchSensorReadingsFromSupabase,
+  getDefaultSupabaseConfig,
+  insertActivityToSupabase,
+  insertFarmerPriceToSupabase,
+  isSupabaseConfigured,
+  removeSavedRecommendationFromSupabase,
+  saveRecommendationToSupabase,
+  saveSensorReadingToSupabase,
+  saveSupabaseConfig,
+  subscribeToSupabaseSensorReadings,
+  upsertBookingToSupabase,
+  upsertFarmToSupabase,
+  upsertForumPostToSupabase,
+} from '../lib/supabaseClient';
 import {
   DEFAULT_BOOKING_REQUESTS,
   DEFAULT_EQUIPMENT_LISTINGS,
@@ -86,14 +106,15 @@ interface AgriSenseContextValue {
     moisture: number;
   }) => void;
   clearCurrentReading: () => void;
-  simulateNewReading: (isAuto?: boolean) => void;
-  autoSimEnabled: boolean;
-  autoSimIntervalSec: number;
-  toggleAutoSim: () => void;
-  setAutoSimIntervalSec: (sec: number) => void;
-  simTickCount: number;
   simulationLogs: SimulationLogRecord[];
   logSimulationEvent: (entry: Omit<SimulationLogRecord, 'created_at'>) => void;
+  // Supabase & Mokxi / ESP32 Sensor Sync
+  supabaseConfig: SupabaseConfig;
+  updateSupabaseConfig: (next: SupabaseConfig) => Promise<void>;
+  supabaseStatus: 'disconnected' | 'connecting' | 'connected' | 'error';
+  supabaseError: string | null;
+  lastSupabaseSyncAt: string | null;
+  syncFromSupabase: (silent?: boolean) => Promise<void>;
   // Live Weather
   weather: WeatherData;
   refreshWeather: (overrideLocation?: string) => Promise<void>;
@@ -231,17 +252,42 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [seenNavBadges, setSeenNavBadges] = useState<Record<string, boolean>>(
     persisted?.seenNavBadges ?? {}
   );
-  const [farms, setFarms] = useState<Farm[]>(persisted?.farms ?? DEFAULT_FARMS);
+  const [farms, setFarms] = useState<Farm[]>(() => {
+    const loaded: Farm[] = persisted?.farms ?? DEFAULT_FARMS;
+    return loaded.map((f: any) => ({
+      ...f,
+      sensor_mode: f.sensor_mode === 'LIVE_HARDWARE' ? 'LIVE_HARDWARE' : 'MANUAL_ONLY',
+      connection_status:
+        f.connection_status === 'LIVE_CONNECTED' || f.connection_status === 'AWAITING_HARDWARE'
+          ? f.connection_status
+          : 'MANUAL_READY',
+    }));
+  });
   const [activeFarmId, setActiveFarmId] = useState<string>(
     persisted?.activeFarmId ?? DEFAULT_FARMS[0].farm_id
   );
-  // Start with NULL reading until user manually enters values, applies OCR, connects hardware, or enables simulation
-  const [readingsByFarm, setReadingsByFarm] = useState<Record<string, SensorReading | null>>(
-    persisted?.readingsByFarm ?? {}
-  );
-  const [extra24hPoints, setExtra24hPoints] = useState<Record<string, SensorHistoryPoint[]>>(
-    persisted?.extra24hPoints ?? {}
-  );
+  // Start with NULL reading until user manually enters values, applies OCR, or receives sensor data from Supabase
+  const [readingsByFarm, setReadingsByFarm] = useState<Record<string, SensorReading | null>>(() => {
+    const loaded = persisted?.readingsByFarm ?? {};
+    const cleaned: Record<string, SensorReading | null> = {};
+    for (const [k, v] of Object.entries(loaded)) {
+      const r = v as SensorReading | null;
+      if (r && (r.source as string) !== 'SIMULATED') {
+        cleaned[k] = r;
+      }
+    }
+    return cleaned;
+  });
+  const [extra24hPoints, setExtra24hPoints] = useState<Record<string, SensorHistoryPoint[]>>(() => {
+    const loaded = persisted?.extra24hPoints ?? {};
+    const cleaned: Record<string, SensorHistoryPoint[]> = {};
+    for (const [k, arr] of Object.entries(loaded)) {
+      if (Array.isArray(arr)) {
+        cleaned[k] = (arr as SensorHistoryPoint[]).filter((pt) => (pt.source as string) !== 'SIMULATED');
+      }
+    }
+    return cleaned;
+  });
   const [savedRecommendations, setSavedRecommendations] = useState<CropRecommendation[]>(
     persisted?.savedRecommendations ?? []
   );
@@ -283,13 +329,20 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     persisted?.completedCalendarStages ?? {}
   );
 
-  // Simulation stream state
-  const [autoSimEnabled, setAutoSimEnabled] = useState<boolean>(false);
-  const [autoSimIntervalSec, setAutoSimIntervalSec] = useState<number>(6);
-  const [simTickCount, setSimTickCount] = useState<number>(persisted?.simTickCount ?? 0);
+  // Sensor & Input event logs (no auto-simulation)
   const [simulationLogs, setSimulationLogs] = useState<SimulationLogRecord[]>(
     persisted?.simulationLogs ?? []
   );
+
+  // Supabase connection & live sensor sync state
+  const [supabaseConfig, setSupabaseConfigState] = useState<SupabaseConfig>(() =>
+    getDefaultSupabaseConfig()
+  );
+  const [supabaseStatus, setSupabaseStatus] = useState<
+    'disconnected' | 'connecting' | 'connected' | 'error'
+  >(() => (isSupabaseConfigured(getDefaultSupabaseConfig()) ? 'connecting' : 'disconnected'));
+  const [supabaseError, setSupabaseError] = useState<string | null>(null);
+  const [lastSupabaseSyncAt, setLastSupabaseSyncAt] = useState<string | null>(null);
 
   // Weather state (always fetched live for farmer's location)
   const [weatherByFarm, setWeatherByFarm] = useState<Record<string, WeatherData>>({});
@@ -367,7 +420,6 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           savedSchemeIds,
           selectedCalendarCrop,
           completedCalendarStages,
-          simTickCount,
           simulationLogs: simulationLogs.slice(0, 30),
           lastReportGeneratedAt,
         })
@@ -394,7 +446,6 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     savedSchemeIds,
     selectedCalendarCrop,
     completedCalendarStages,
-    simTickCount,
     simulationLogs,
     lastReportGeneratedAt,
   ]);
@@ -598,26 +649,24 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     void refreshWeather(activeFarm.location);
   }, [session?.isAuthenticated, activeFarm.farm_id, activeFarm.location, refreshWeather]);
 
-  // Sensor history only when there is an actual/simulated reading
+  // Real recorded sensor/manual history only (no fabricated/simulated data)
   const sensorHistory24h = useMemo(() => {
-    if (!latestReading) return [];
-    const base =
-      latestReading.source === 'SIMULATED'
-        ? generateSimulatedHistory(latestReading, '24h')
-        : [];
-    const extras = extra24hPoints[activeFarm.farm_id] ?? [];
-    return [...base, ...extras].slice(-14);
-  }, [latestReading, extra24hPoints, activeFarm.farm_id]);
+    const pts = extra24hPoints[activeFarm.farm_id] ?? [];
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    return pts.filter((p) => new Date(p.timestamp).getTime() >= cutoff).slice(-24);
+  }, [extra24hPoints, activeFarm.farm_id]);
 
   const sensorHistory7d = useMemo(() => {
-    if (!latestReading || latestReading.source !== 'SIMULATED') return [];
-    return generateSimulatedHistory(latestReading, '7d');
-  }, [latestReading]);
+    const pts = extra24hPoints[activeFarm.farm_id] ?? [];
+    const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    return pts.filter((p) => new Date(p.timestamp).getTime() >= cutoff).slice(-50);
+  }, [extra24hPoints, activeFarm.farm_id]);
 
   const sensorHistory30d = useMemo(() => {
-    if (!latestReading || latestReading.source !== 'SIMULATED') return [];
-    return generateSimulatedHistory(latestReading, '30d');
-  }, [latestReading]);
+    const pts = extra24hPoints[activeFarm.farm_id] ?? [];
+    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    return pts.filter((p) => new Date(p.timestamp).getTime() >= cutoff).slice(-100);
+  }, [extra24hPoints, activeFarm.farm_id]);
 
   // Crop recommendations strictly only when soil data is provided
   const topCropRecommendations = useMemo(() => {
@@ -637,14 +686,18 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     );
   }, [latestReading, weather.status, weather.humidity, activeFarm.soil_type, activeFarm.location]);
 
-  const addActivity = useCallback((log: Omit<ActivityLog, 'id' | 'timestamp'>) => {
-    const newItem: ActivityLog = {
-      ...log,
-      id: `act-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-      timestamp: new Date().toISOString(),
-    };
-    setActivities((prev) => [newItem, ...prev].slice(0, 30));
-  }, []);
+  const addActivity = useCallback(
+    (log: Omit<ActivityLog, 'id' | 'timestamp'>) => {
+      const newItem: ActivityLog = {
+        ...log,
+        id: `act-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        timestamp: new Date().toISOString(),
+      };
+      setActivities((prev) => [newItem, ...prev].slice(0, 30));
+      void insertActivityToSupabase(supabaseConfig, activeFarm.farm_id, newItem);
+    },
+    [supabaseConfig, activeFarm.farm_id]
+  );
 
   const logSimulationEvent = useCallback((entry: Omit<SimulationLogRecord, 'created_at'>) => {
     const full: SimulationLogRecord = {
@@ -655,7 +708,7 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setSimulationLogs((prev) => [full, ...prev].slice(0, 30));
   }, []);
 
-  // Manual soil reading entry (works independently without any physical sensor)
+  // Manual soil reading entry (works independently and syncs to Supabase when configured)
   const saveManualReading = useCallback(
     (values: {
       nitrogen: number;
@@ -664,8 +717,6 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       ph: number;
       moisture: number;
     }) => {
-      // Turn off auto-simulation so manual farmer input is never overwritten silently
-      setAutoSimEnabled(false);
       const now = new Date();
       const reading: SensorReading = {
         id: `manual-${Date.now()}`,
@@ -701,7 +752,7 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       };
       setExtra24hPoints((prev) => ({
         ...prev,
-        [activeFarm.farm_id]: [...(prev[activeFarm.farm_id] ?? []), point].slice(-12),
+        [activeFarm.farm_id]: [...(prev[activeFarm.farm_id] ?? []), point].slice(-100),
       }));
 
       logSimulationEvent({
@@ -710,6 +761,8 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         title: `Manual soil input · N:${reading.nitrogen} P:${reading.phosphorus} K:${reading.potassium} · Moisture ${reading.moisture}%`,
         payload: { ...values, source: 'MANUAL' },
       });
+
+      void saveSensorReadingToSupabase(supabaseConfig, reading);
 
       addActivity({
         type: 'sensor',
@@ -730,11 +783,10 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         target_page: 'soil',
       });
     },
-    [activeFarm.farm_id, addActivity, logSimulationEvent, pushNotification]
+    [activeFarm.farm_id, addActivity, logSimulationEvent, pushNotification, supabaseConfig]
   );
 
   const clearCurrentReading = useCallback(() => {
-    setAutoSimEnabled(false);
     setReadingsByFarm((prev) => {
       const next = { ...prev };
       delete next[activeFarm.farm_id];
@@ -749,107 +801,215 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const activeFarmRef = useRef(activeFarm);
   activeFarmRef.current = activeFarm;
 
-  // Dynamic sensor reading simulation
-  const simulateNewReading = useCallback(
-    (isAuto = false) => {
-      const farm = activeFarmRef.current;
-      const cur = latestReadingRef.current;
-      const nextReading = generateSimulatedReading(
-        farm.farm_id,
-        farm.device_id,
-        cur && cur.source === 'SIMULATED' ? cur : cur
-      );
+  const ingestIncomingSensorReading = useCallback(
+    (incoming: SensorReading, showNotification = false) => {
+      const farmId = activeFarmRef.current.farm_id;
+      const normalized: SensorReading = { ...incoming, farm_id: farmId };
 
-      setReadingsByFarm((prev) => ({
-        ...prev,
-        [farm.farm_id]: nextReading,
-      }));
-
-      setFarms((prev) =>
-        prev.map((f) =>
-          f.farm_id === farm.farm_id && f.sensor_mode !== 'SIMULATION'
-            ? { ...f, sensor_mode: 'SIMULATION', connection_status: 'SIMULATED_CONNECTED' }
-            : f
-        )
-      );
-
-      const now = new Date();
-      const newPoint: SensorHistoryPoint = {
-        label: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-        timestamp: now.toISOString(),
-        nitrogen: nextReading.nitrogen,
-        phosphorus: nextReading.phosphorus,
-        potassium: nextReading.potassium,
-        ph: nextReading.ph,
-        moisture: nextReading.moisture,
-        source: 'SIMULATED',
-      };
-
-      setExtra24hPoints((prev) => ({
-        ...prev,
-        [farm.farm_id]: [...(prev[farm.farm_id] ?? []), newPoint].slice(-12),
-      }));
-
-      setSimTickCount((prev) => prev + 1);
-
-      logSimulationEvent({
-        farm_id: farm.farm_id,
-        event_type: isAuto ? 'AUTO_STREAM_TICK' : 'SENSOR_TICK',
-        title: `${isAuto ? 'Auto-stream' : 'Simulated'} reading · N:${nextReading.nitrogen} P:${nextReading.phosphorus} K:${nextReading.potassium} · Moisture ${nextReading.moisture}%`,
-        payload: {
-          N: nextReading.nitrogen,
-          P: nextReading.phosphorus,
-          K: nextReading.potassium,
-          ph: nextReading.ph,
-          moisture: nextReading.moisture,
-          source: 'SIMULATED',
-        },
+      setReadingsByFarm((prev) => {
+        const cur = prev[farmId];
+        if (cur && new Date(cur.timestamp).getTime() > new Date(normalized.timestamp).getTime()) {
+          return prev;
+        }
+        return { ...prev, [farmId]: normalized };
       });
 
-      if (!isAuto) {
-        addActivity({
-          type: 'sensor',
-          title: 'Generated simulated sensor reading',
-          title_ta: 'புதிய மாதிரி சென்சார் அளவீடு உருவாக்கப்பட்டது',
-          detail: `Moisture ${nextReading.moisture}%, pH ${nextReading.ph.toFixed(1)}, NPK ${nextReading.nitrogen}/${nextReading.phosphorus}/${nextReading.potassium} mg/kg (Simulated Sensor).`,
-          detail_ta: `ஈரப்பதம் ${nextReading.moisture}%, pH ${nextReading.ph.toFixed(1)}, NPK ${nextReading.nitrogen}/${nextReading.phosphorus}/${nextReading.potassium} mg/kg (மாதிரி).`,
+      if (normalized.source === 'HARDWARE_ESP32') {
+        setFarms((prev) =>
+          prev.map((f) =>
+            f.farm_id === farmId
+              ? { ...f, sensor_mode: 'LIVE_HARDWARE', connection_status: 'LIVE_CONNECTED' }
+              : f
+          )
+        );
+      }
+
+      const d = new Date(normalized.timestamp);
+      const pt: SensorHistoryPoint = {
+        label: d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        timestamp: normalized.timestamp,
+        nitrogen: normalized.nitrogen,
+        phosphorus: normalized.phosphorus,
+        potassium: normalized.potassium,
+        ph: normalized.ph,
+        moisture: normalized.moisture,
+        source: normalized.source,
+      };
+
+      setExtra24hPoints((prev) => {
+        const existing = prev[farmId] ?? [];
+        if (existing.some((p) => p.timestamp === pt.timestamp)) return prev;
+        const merged = [...existing, pt]
+          .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
+          .slice(-100);
+        return { ...prev, [farmId]: merged };
+      });
+
+      if (showNotification) {
+        logSimulationEvent({
+          farm_id: farmId,
+          event_type: 'HARDWARE_READING',
+          title: `Live sensor reading (${normalized.device_id}) · N:${normalized.nitrogen} P:${normalized.phosphorus} K:${normalized.potassium} · Moisture ${normalized.moisture}%`,
+          payload: { ...normalized },
         });
-        showToast('New simulated sensor reading updated', 'info');
+        showToast(`New sensor reading from ${normalized.device_id}`, 'success');
       }
     },
-    [addActivity, logSimulationEvent, showToast]
+    [logSimulationEvent, showToast]
   );
 
-  // Automatic streaming interval when simulation mode is active
-  useEffect(() => {
-    if (!autoSimEnabled) return;
-    const id = window.setInterval(() => {
-      simulateNewReading(true);
-    }, Math.max(3, autoSimIntervalSec) * 1000);
-    return () => window.clearInterval(id);
-  }, [autoSimEnabled, autoSimIntervalSec, simulateNewReading]);
-
-  const toggleAutoSim = useCallback(() => {
-    setAutoSimEnabled((prev) => {
-      const next = !prev;
-      if (next) {
-        simulateNewReading(true);
-        pushNotification({
-          id: `notif-sim-started-${Date.now()}`,
-          severity: 'info',
-          category: 'sensor',
-          title: `Live simulation started (every ${autoSimIntervalSec}s)`,
-          title_ta: `மாதிரி சென்சார் ஓட்டம் தொடங்கியது (${autoSimIntervalSec} வினாடி)`,
-          description: 'Values shown on Overview are clearly marked as Simulated Sensor readings — not physical hardware measurements.',
-          description_ta: 'காண்பிக்கப்படும் அளவுகள் மாதிரி சென்சார் தரவுகள் ஆகும்.',
-          target_page: 'overview',
-        });
-      } else {
-        showToast('Sensor simulation paused', 'info');
+  const syncFromSupabase = useCallback(
+    async (silent = false, overrideConfig?: SupabaseConfig) => {
+      const cfg = overrideConfig ?? supabaseConfig;
+      if (!isSupabaseConfigured(cfg)) {
+        setSupabaseStatus('disconnected');
+        setSupabaseError(null);
+        return;
       }
-      return next;
-    });
-  }, [autoSimIntervalSec, simulateNewReading, pushNotification, showToast]);
+
+      if (!silent) setSupabaseStatus('connecting');
+      const farm = activeFarmRef.current;
+
+      const { readings, error } = await fetchSensorReadingsFromSupabase(
+        cfg,
+        farm.farm_id,
+        farm.device_id,
+        60
+      );
+
+      if (error) {
+        setSupabaseStatus('error');
+        setSupabaseError(error);
+        if (!silent) showToast(`Supabase sync error: ${error}`, 'warn');
+        return;
+      }
+
+      setSupabaseStatus('connected');
+      setSupabaseError(null);
+      setLastSupabaseSyncAt(new Date().toISOString());
+
+      if (readings.length > 0) {
+        const newest = readings[0];
+        setReadingsByFarm((prev) => {
+          const cur = prev[farm.farm_id];
+          if (cur && new Date(cur.timestamp).getTime() > new Date(newest.timestamp).getTime()) {
+            return prev;
+          }
+          return { ...prev, [farm.farm_id]: newest };
+        });
+
+        const points: SensorHistoryPoint[] = [...readings]
+          .reverse()
+          .map((r) => ({
+            label: new Date(r.timestamp).toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+            timestamp: r.timestamp,
+            nitrogen: r.nitrogen,
+            phosphorus: r.phosphorus,
+            potassium: r.potassium,
+            ph: r.ph,
+            moisture: r.moisture,
+            source: r.source,
+          }));
+
+        setExtra24hPoints((prev) => {
+          const existing = prev[farm.farm_id] ?? [];
+          const byTs = new Map<string, SensorHistoryPoint>();
+          for (const p of [...existing, ...points]) {
+            byTs.set(p.timestamp, p);
+          }
+          const merged = Array.from(byTs.values())
+            .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
+            .slice(-100);
+          return { ...prev, [farm.farm_id]: merged };
+        });
+
+        if (newest.source === 'HARDWARE_ESP32') {
+          setFarms((prev) =>
+            prev.map((f) =>
+              f.farm_id === farm.farm_id
+                ? { ...f, sensor_mode: 'LIVE_HARDWARE', connection_status: 'LIVE_CONNECTED' }
+                : f
+            )
+          );
+        }
+      }
+
+      // Sync app tables if present in Supabase
+      const [remoteFarms, remotePosts, remoteBookings, remotePrices, remoteRecs, remoteActs] =
+        await Promise.all([
+          fetchFarmsFromSupabase(cfg),
+          fetchForumPostsFromSupabase(cfg),
+          fetchBookingsFromSupabase(cfg),
+          fetchFarmerPricesFromSupabase(cfg),
+          fetchSavedRecommendationsFromSupabase(cfg, farm.farm_id),
+          fetchActivitiesFromSupabase(cfg),
+        ]);
+
+      if (remoteFarms && remoteFarms.length > 0) setFarms(remoteFarms);
+      if (remotePosts && remotePosts.length > 0) setForumPosts(remotePosts);
+      if (remoteBookings && remoteBookings.length > 0) setBookingRequests(remoteBookings);
+      if (remotePrices && remotePrices.length > 0) setFarmerMarketPrices(remotePrices);
+      if (remoteRecs && remoteRecs.length > 0) setSavedRecommendations(remoteRecs);
+      if (remoteActs && remoteActs.length > 0) setActivities(remoteActs);
+
+      if (!silent) {
+        logSimulationEvent({
+          farm_id: farm.farm_id,
+          event_type: 'SUPABASE_SYNC',
+          title: `Synced ${readings.length} reading(s) from Supabase (${cfg.sensorTable})`,
+          payload: { count: readings.length, table: cfg.sensorTable },
+        });
+        showToast(
+          readings.length > 0
+            ? `Synced ${readings.length} reading(s) from Supabase`
+            : 'Connected to Supabase (no sensor rows yet)',
+          'success'
+        );
+      }
+    },
+    [supabaseConfig, logSimulationEvent, showToast]
+  );
+
+  const updateSupabaseConfig = useCallback(
+    async (next: SupabaseConfig) => {
+      const saved = saveSupabaseConfig(next);
+      setSupabaseConfigState(saved);
+      await syncFromSupabase(false, saved);
+    },
+    [syncFromSupabase]
+  );
+
+  // Initial Supabase sync, Realtime subscription, and 10s polling fallback
+  useEffect(() => {
+    if (!isSupabaseConfigured(supabaseConfig)) {
+      setSupabaseStatus('disconnected');
+      return;
+    }
+
+    void syncFromSupabase(true);
+
+    const unsubscribe = subscribeToSupabaseSensorReadings(
+      supabaseConfig,
+      activeFarmRef.current.farm_id,
+      activeFarmRef.current.device_id,
+      (reading) => {
+        ingestIncomingSensorReading(reading, true);
+        setLastSupabaseSyncAt(new Date().toISOString());
+      }
+    );
+
+    const pollId = window.setInterval(() => {
+      void syncFromSupabase(true);
+    }, 10000);
+
+    return () => {
+      unsubscribe();
+      window.clearInterval(pollId);
+    };
+  }, [supabaseConfig, syncFromSupabase, ingestIncomingSensorReading]);
 
   // First-step location onboarding
   const completeOnboarding = useCallback(
@@ -910,8 +1070,8 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         category: 'system',
         title: `Location set to ${cleanLoc}`,
         title_ta: `இருப்பிடம் ${cleanLoc} என அமைக்கப்பட்டது`,
-        description: 'Live weather is being fetched for your location. Enter your NPK & moisture values or start Sensor Simulation on Soil & Sensor Data.',
-        description_ta: 'உங்கள் இடத்திற்கான நேரடி வானிலை பெறப்படுகிறது. மண் அளவுகளை உள்ளிடவும் அல்லது மாதிரி சென்சார் தொடங்கவும்.',
+        description: 'Live weather is being fetched for your location. Enter your NPK & moisture values or connect your Supabase Mokxi/ESP32 sensor in Settings.',
+        description_ta: 'உங்கள் இடத்திற்கான நேரடி வானிலை பெறப்படுகிறது. மண் அளவுகளை உள்ளிடவும் அல்லது சென்சாரை இணைக்கவும்.',
         target_page: 'soil',
       });
     },
@@ -919,7 +1079,6 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   );
 
   const signOut = useCallback(() => {
-    setAutoSimEnabled(false);
     setSession(null);
     setActivePageRaw('overview');
   }, []);
@@ -933,6 +1092,7 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           if (updated.location !== undefined) {
             next.district = sanitizeDistrict(updated.location);
           }
+          void upsertFarmToSupabase(supabaseConfig, next);
           return next;
         })
       );
@@ -945,7 +1105,7 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         void refreshWeather(updated.location);
       }
     },
-    [activeFarm.farm_id, refreshWeather, session]
+    [activeFarm.farm_id, refreshWeather, session, supabaseConfig]
   );
 
   const updateFarmLocation = useCallback(
@@ -954,9 +1114,12 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (!clean) return;
       const district = sanitizeDistrict(clean);
       setFarms((prev) =>
-        prev.map((f) =>
-          f.farm_id === activeFarm.farm_id ? { ...f, location: clean, district } : f
-        )
+        prev.map((f) => {
+          if (f.farm_id !== activeFarm.farm_id) return f;
+          const next = { ...f, location: clean, district };
+          void upsertFarmToSupabase(supabaseConfig, next);
+          return next;
+        })
       );
       setSession((prev) => (prev ? { ...prev, location: clean } : prev));
       addActivity({
@@ -984,6 +1147,7 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const saveRecommendation = (crop: CropRecommendation) => {
     const saved = { ...crop, saved_at: new Date().toISOString() };
     setSavedRecommendations((prev) => [saved, ...prev.filter((c) => c.crop_id !== crop.crop_id)]);
+    void saveRecommendationToSupabase(supabaseConfig, activeFarm.farm_id, saved);
     addActivity({
       type: 'crop',
       title: `Saved crop plan: ${crop.crop_name}`,
@@ -1005,6 +1169,7 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const removeSavedRecommendation = (cropId: string) => {
     setSavedRecommendations((prev) => prev.filter((c) => c.crop_id !== cropId));
+    void removeSavedRecommendationFromSupabase(supabaseConfig, activeFarm.farm_id, cropId);
   };
 
   const addFarmerMarketPrice = (entry: {
@@ -1034,6 +1199,7 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       history: [{ month: entry.price_date.slice(5), price_per_quintal: Math.round(entry.price_per_quintal) }],
     };
     setFarmerMarketPrices((prev) => [newEntry, ...prev]);
+    void insertFarmerPriceToSupabase(supabaseConfig, newEntry);
     addActivity({
       type: 'market',
       title: `Recorded local mandi price: ${newEntry.crop_name}`,
@@ -1074,7 +1240,6 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const resetDemoState = () => {
     localStorage.removeItem(STORAGE_KEY);
-    setAutoSimEnabled(false);
     setSession(null);
     setSeenNavBadges({});
     setFarms(DEFAULT_FARMS);
@@ -1094,7 +1259,6 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setSelectedCalendarCrop('groundnut');
     setCompletedCalendarStages({});
     setSimulationLogs([]);
-    setSimTickCount(0);
     setLastReportGeneratedAt(null);
     showToast('App data reset cleanly', 'info');
   };
@@ -1108,7 +1272,6 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     lab_name: string;
     report?: SoilOcrResult;
   }) => {
-    setAutoSimEnabled(false);
     const now = new Date();
     const updated: SensorReading = {
       id: `ocr-${Date.now()}`,
@@ -1126,6 +1289,23 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       ...prev,
       [activeFarm.farm_id]: updated,
     }));
+    setExtra24hPoints((prev) => ({
+      ...prev,
+      [activeFarm.farm_id]: [
+        ...(prev[activeFarm.farm_id] ?? []),
+        {
+          label: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          timestamp: updated.timestamp,
+          nitrogen: updated.nitrogen,
+          phosphorus: updated.phosphorus,
+          potassium: updated.potassium,
+          ph: updated.ph,
+          moisture: updated.moisture,
+          source: 'OCR_EXTRACTED' as const,
+        },
+      ].slice(-100),
+    }));
+    void saveSensorReadingToSupabase(supabaseConfig, updated);
     addActivity({
       type: 'analysis',
       title: `Applied Soil Report values (${data.lab_name})`,
@@ -1186,6 +1366,7 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       created_at: new Date().toISOString(),
     };
     setBookingRequests((prev) => [created, ...prev]);
+    void upsertBookingToSupabase(supabaseConfig, created);
     addActivity({
       type: 'booking',
       title: `Booked equipment: ${req.equipment_name}`,
@@ -1207,7 +1388,12 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const cancelBookingRequest = (bookingId: string) => {
     setBookingRequests((prev) =>
-      prev.map((b) => (b.id === bookingId ? { ...b, status: 'cancelled' } : b))
+      prev.map((b) => {
+        if (b.id !== bookingId) return b;
+        const next = { ...b, status: 'cancelled' as const };
+        void upsertBookingToSupabase(supabaseConfig, next);
+        return next;
+      })
     );
     showToast('Booking request cancelled', 'info');
   };
@@ -1242,6 +1428,7 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       replies: [],
     };
     setForumPosts((prev) => [created, ...prev]);
+    void upsertForumPostToSupabase(supabaseConfig, created);
     addActivity({
       type: 'analysis',
       title: `Posted in Community Forum: ${post.title}`,
@@ -1272,7 +1459,12 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       helpful_count: 0,
     };
     setForumPosts((prev) =>
-      prev.map((p) => (p.id === postId ? { ...p, replies: [...p.replies, created] } : p))
+      prev.map((p) => {
+        if (p.id !== postId) return p;
+        const next = { ...p, replies: [...p.replies, created] };
+        void upsertForumPostToSupabase(supabaseConfig, next);
+        return next;
+      })
     );
     showToast('Reply posted', 'success');
   };
@@ -1283,7 +1475,9 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (p.id !== postId) return p;
         const next = !p.user_marked_helpful;
         const nextCount = Math.max(0, p.helpful_count + (next ? 1 : -1));
-        return { ...p, user_marked_helpful: next, helpful_count: nextCount };
+        const nextPost = { ...p, user_marked_helpful: next, helpful_count: nextCount };
+        void upsertForumPostToSupabase(supabaseConfig, nextPost);
+        return nextPost;
       })
     );
   };
@@ -1292,7 +1486,7 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setForumPosts((prev) =>
       prev.map((p) => {
         if (p.id !== postId) return p;
-        return {
+        const nextPost = {
           ...p,
           replies: p.replies.map((r) => {
             if (r.id !== replyId) return r;
@@ -1301,6 +1495,8 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             return { ...r, user_marked_helpful: next, helpful_count: nextCount };
           }),
         };
+        void upsertForumPostToSupabase(supabaseConfig, nextPost);
+        return nextPost;
       })
     );
   };
@@ -1341,14 +1537,14 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         sensorHistory30d,
         saveManualReading,
         clearCurrentReading,
-        simulateNewReading,
-        autoSimEnabled,
-        autoSimIntervalSec,
-        toggleAutoSim,
-        setAutoSimIntervalSec,
-        simTickCount,
         simulationLogs,
         logSimulationEvent,
+        supabaseConfig,
+        updateSupabaseConfig,
+        supabaseStatus,
+        supabaseError,
+        lastSupabaseSyncAt,
+        syncFromSupabase,
         weather,
         refreshWeather,
         notifications,

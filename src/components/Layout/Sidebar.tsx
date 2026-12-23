@@ -148,12 +148,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
               // Clear NEW badge permanently once farmer opens the section
               const showNewBadge = Boolean(isNew && !seenNavBadges[id] && !isActive);
               const liveCount =
-                id === 'equipment'
-                  ? activeBookingsCount > 0
-                    ? String(activeBookingsCount)
-                    : undefined
-                  : id === 'forum'
-                  ? String(forumPosts.length)
+                id === 'equipment' && activeBookingsCount > 0
+                  ? String(activeBookingsCount)
                   : undefined;
 
               return (

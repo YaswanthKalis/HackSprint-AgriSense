@@ -14,8 +14,7 @@ import {
   CheckCircle2,
   MapPin,
   LogOut,
-  Play,
-  Pause,
+  RefreshCw,
   CheckCheck,
   Mic,
   X,
@@ -48,8 +47,8 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenMobileMenu }) => {
     setGlobalSearchQuery,
     session,
     signOut,
-    autoSimEnabled,
-    toggleAutoSim,
+    supabaseStatus,
+    syncFromSupabase,
     setSettingsTargetTab,
     setVoiceDrawerOpen,
   } = useAgriSense();
@@ -254,27 +253,38 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenMobileMenu }) => {
           )}
         </div>
 
-        {/* Simulation Mode Quick Toggle */}
+        {/* Sensor Sync Status / Quick Trigger */}
         <button
           type="button"
-          onClick={toggleAutoSim}
-          title={autoSimEnabled ? 'Pause Simulated Sensor Stream' : 'Start Simulated Sensor Stream'}
+          onClick={() => {
+            if (supabaseStatus === 'connected') {
+              void syncFromSupabase(false);
+            } else {
+              setSettingsTargetTab('sensors');
+              setActivePage('settings');
+            }
+          }}
+          title={
+            supabaseStatus === 'connected'
+              ? 'Sync latest sensor reading from Supabase'
+              : 'Connect Supabase sensor in Settings'
+          }
           className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-all shrink-0 ${
-            autoSimEnabled
+            supabaseStatus === 'connected'
               ? 'bg-[#1E5231] border-[#1E5231] text-white shadow-sm'
               : 'bg-[#F3F5F0] dark:bg-[#1A241D] border-[#E0E5DA] dark:border-[#28372D] text-[#1F2B22] dark:text-[#D5DFD5] hover:border-[#1E5231]'
           }`}
         >
-          {autoSimEnabled ? (
+          {supabaseStatus === 'connected' ? (
             <>
               <span className="w-1.5 h-1.5 rounded-full bg-[#6EE79A] live-dot" />
-              <Pause className="w-3 h-3" />
-              <span>Sim On</span>
+              <RefreshCw className="w-3 h-3" />
+              <span>Sensor Sync</span>
             </>
           ) : (
             <>
-              <Play className="w-3 h-3 text-[#1E5231] dark:text-[#7CD397]" />
-              <span>Simulate</span>
+              <RefreshCw className="w-3 h-3 text-[#1E5231] dark:text-[#7CD397]" />
+              <span>Connect Sensor</span>
             </>
           )}
         </button>

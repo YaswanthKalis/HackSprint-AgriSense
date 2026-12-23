@@ -2,11 +2,10 @@ import React, { useEffect, useState } from 'react';
 import {
   Activity,
   Check,
+  Database,
   LocateFixed,
   MapPin,
   Moon,
-  Pause,
-  Play,
   RefreshCw,
   RotateCcw,
   Save,
@@ -38,12 +37,12 @@ export const SettingsPage: React.FC = () => {
     setTheme,
     resetDemoState,
     addActivity,
-    autoSimEnabled,
-    autoSimIntervalSec,
-    toggleAutoSim,
-    setAutoSimIntervalSec,
-    simulateNewReading,
-    simTickCount,
+    supabaseConfig,
+    updateSupabaseConfig,
+    supabaseStatus,
+    supabaseError,
+    lastSupabaseSyncAt,
+    syncFromSupabase,
     simulationLogs,
     settingsTargetTab,
     setSettingsTargetTab,
@@ -63,6 +62,10 @@ export const SettingsPage: React.FC = () => {
   const [areaAcres, setAreaAcres] = useState(activeFarm.area_acres ? String(activeFarm.area_acres) : '');
   const [soilType, setSoilType] = useState<SoilType>(activeFarm.soil_type);
   const [primaryCropsText, setPrimaryCropsText] = useState(activeFarm.primary_crops.join(', '));
+  const [sbUrl, setSbUrl] = useState(supabaseConfig.url);
+  const [sbAnonKey, setSbAnonKey] = useState(supabaseConfig.anonKey);
+  const [sbTable, setSbTable] = useState(supabaseConfig.sensorTable || 'soil_readings');
+  const [sbSaving, setSbSaving] = useState(false);
   const [deviceId, setDeviceId] = useState(activeFarm.device_id);
   const [locLoading, setLocLoading] = useState(false);
   const [savedBanner, setSavedBanner] = useState(false);
@@ -296,75 +299,152 @@ export const SettingsPage: React.FC = () => {
         </form>
       )}
 
-      {/* TAB 2: SENSORS & SIMULATION */}
+      {/* TAB 2: SUPABASE & LIVE SENSOR (MOKXI / ESP32) */}
       {tab === 'sensors' && (
         <div className="space-y-6">
           <section className="agri-card p-6 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#E0E5DA] dark:border-[#243129]">
               <div>
                 <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1E5231] dark:text-[#7CD397]">
-                  <Sprout className="w-4 h-4" />
-                  <span>SENSOR READING SIMULATION</span>
+                  <Database className="w-4 h-4" />
+                  <span>SUPABASE &amp; MOKXI / ESP32 SENSOR SYNC</span>
                 </div>
                 <h3 className="font-display text-base font-bold text-[#1F2B22] dark:text-[#F0F4F0] mt-0.5">
-                  Dynamic NPK &amp; Moisture Stream
+                  Connect Live Sensor Readings &amp; Persistent Storage
                 </h3>
                 <p className="text-xs text-[#667568] mt-0.5">
-                  Generates dynamic simulated readings and streams them to Overview. Simulated values are always clearly labeled and never presented as physical sensor measurements.
+                  Connect your Supabase project to stream live Mokxi / ESP32 sensor readings in real time and store all farm, soil, forum, and booking data in Supabase.
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                <select
-                  value={autoSimIntervalSec}
-                  onChange={(e) => setAutoSimIntervalSec(Number(e.target.value))}
-                  aria-label="Simulation interval"
-                  className="px-3 py-2 text-xs font-semibold bg-[#F3F5F0] dark:bg-[#19231C] border border-[#E0E5DA] dark:border-[#28372D] rounded-lg"
-                >
-                  <option value={3}>Every 3s</option>
-                  <option value={6}>Every 6s</option>
-                  <option value={10}>Every 10s</option>
-                  <option value={20}>Every 20s</option>
-                </select>
-
-                <button
-                  type="button"
-                  onClick={() => simulateNewReading(false)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-[#E0E5DA] dark:border-[#28372D] bg-[#F3F5F0] dark:bg-[#19231C]"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Generate 1 Tick</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={toggleAutoSim}
-                  className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg ${
-                    autoSimEnabled
-                      ? 'bg-[#D99026] text-[#1D1302]'
-                      : 'bg-[#1E5231] text-white'
+                <span
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-full ${
+                    supabaseStatus === 'connected'
+                      ? 'bg-[#1E5231]/12 text-[#1E5231] dark:bg-[#6B9B55]/25 dark:text-[#89C474]'
+                      : supabaseStatus === 'error'
+                      ? 'bg-red-500/10 text-red-600 dark:text-red-400'
+                      : 'bg-[#F3F5F0] dark:bg-[#19231C] text-[#667568]'
                   }`}
                 >
-                  {autoSimEnabled ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                  <span>{autoSimEnabled ? 'Pause Stream' : 'Start Stream'}</span>
-                </button>
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      supabaseStatus === 'connected'
+                        ? 'bg-[#2D7A49]'
+                        : supabaseStatus === 'error'
+                        ? 'bg-red-500'
+                        : 'bg-[#94A396]'
+                    }`}
+                  />
+                  <span>
+                    {supabaseStatus === 'connected'
+                      ? 'Connected'
+                      : supabaseStatus === 'connecting'
+                      ? 'Connecting...'
+                      : supabaseStatus === 'error'
+                      ? 'Error'
+                      : 'Not Configured'}
+                  </span>
+                </span>
+
+                {supabaseStatus === 'connected' && (
+                  <button
+                    type="button"
+                    onClick={() => void syncFromSupabase(false)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-[#E0E5DA] dark:border-[#28372D] bg-[#F3F5F0] dark:bg-[#19231C] hover:border-[#1E5231]"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Sync Now</span>
+                  </button>
+                )}
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-              <label className="block">
-                <span className="font-medium text-[#667568]">Sensor Node ID (for hardware)</span>
-                <input
-                  type="text"
-                  value={deviceId}
-                  onChange={(e) => {
-                    setDeviceId(e.target.value);
-                    updateActiveFarm({ device_id: e.target.value });
-                  }}
-                  className="mt-1 w-full px-3 py-2 text-sm font-mono bg-[#F3F5F0] dark:bg-[#19231C] border border-[#E0E5DA] dark:border-[#28372D] rounded-lg"
-                />
-              </label>
+            {supabaseError && (
+              <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-700 dark:text-red-300">
+                {supabaseError}
+              </div>
+            )}
 
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setSbSaving(true);
+                await updateSupabaseConfig({
+                  url: sbUrl,
+                  anonKey: sbAnonKey,
+                  sensorTable: sbTable || 'soil_readings',
+                });
+                setSbSaving(false);
+              }}
+              className="space-y-4"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                <label className="block sm:col-span-2">
+                  <span className="font-medium text-[#667568]">Supabase Project URL</span>
+                  <input
+                    type="url"
+                    value={sbUrl}
+                    onChange={(e) => setSbUrl(e.target.value)}
+                    placeholder="https://your-project-ref.supabase.co"
+                    className="mt-1 w-full px-3 py-2 text-sm font-mono bg-[#F3F5F0] dark:bg-[#19231C] border border-[#E0E5DA] dark:border-[#28372D] rounded-lg"
+                  />
+                </label>
+
+                <label className="block sm:col-span-2">
+                  <span className="font-medium text-[#667568]">Supabase Anon / Public Key</span>
+                  <input
+                    type="password"
+                    value={sbAnonKey}
+                    onChange={(e) => setSbAnonKey(e.target.value)}
+                    placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                    className="mt-1 w-full px-3 py-2 text-sm font-mono bg-[#F3F5F0] dark:bg-[#19231C] border border-[#E0E5DA] dark:border-[#28372D] rounded-lg"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="font-medium text-[#667568]">Mokxi Sensor Table Name</span>
+                  <input
+                    type="text"
+                    value={sbTable}
+                    onChange={(e) => setSbTable(e.target.value)}
+                    placeholder="soil_readings"
+                    className="mt-1 w-full px-3 py-2 text-sm font-mono bg-[#F3F5F0] dark:bg-[#19231C] border border-[#E0E5DA] dark:border-[#28372D] rounded-lg"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="font-medium text-[#667568]">Sensor Node ID (for hardware)</span>
+                  <input
+                    type="text"
+                    value={deviceId}
+                    onChange={(e) => {
+                      setDeviceId(e.target.value);
+                      updateActiveFarm({ device_id: e.target.value });
+                    }}
+                    className="mt-1 w-full px-3 py-2 text-sm font-mono bg-[#F3F5F0] dark:bg-[#19231C] border border-[#E0E5DA] dark:border-[#28372D] rounded-lg"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="text-[11px] text-[#667568]">
+                  {lastSupabaseSyncAt
+                    ? `Last synced: ${new Date(lastSupabaseSyncAt).toLocaleTimeString()}`
+                    : 'Run supabase_schema.sql in your Supabase SQL Editor for full app storage.'}
+                </div>
+                <button
+                  type="submit"
+                  disabled={sbSaving}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg bg-[#1E5231] text-white hover:bg-[#174026] disabled:opacity-60"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{sbSaving ? 'Connecting...' : 'Save & Connect Supabase'}</span>
+                </button>
+              </div>
+            </form>
+
+            <div className="grid grid-cols-1 gap-4 text-xs">
               <div>
                 <span className="font-medium text-[#667568]">Current Active Reading Source</span>
                 <div className="mt-1 px-3 py-2 text-xs font-mono bg-[#F3F5F0] dark:bg-[#19231C] border border-[#E0E5DA] dark:border-[#28372D] rounded-lg">
@@ -378,7 +458,7 @@ export const SettingsPage: React.FC = () => {
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs text-[#667568]">
                 <span className="font-semibold">Recent Sensor &amp; Input Events ({simulationLogs.length})</span>
-                <span className="font-mono">Simulation ticks: {simTickCount}</span>
+                <span className="font-mono">Live &amp; Manual Only</span>
               </div>
 
               {simulationLogs.length === 0 ? (

@@ -50,7 +50,7 @@ export const AiAssistantPage: React.FC = () => {
     systemHealth,
     setVoiceDrawerOpen,
     setActivePage,
-    simulateNewReading,
+    syncFromSupabase,
   } = useAgriSense();
 
   const lang = preferences.language;
@@ -109,9 +109,9 @@ export const AiAssistantPage: React.FC = () => {
 
     // Execute direct application operations if matched!
     const intent = parseVoiceIntent(trimmed);
-    if (intent.type === 'simulate_sensor') {
-      simulateNewReading(false);
-      const reply = 'Generated a new simulated sensor reading and updated Overview.';
+    if (intent.type === 'sync_sensor') {
+      void syncFromSupabase(false);
+      const reply = 'Syncing the latest live sensor reading from Supabase and updating Overview.';
       setMessages((prev) => [
         ...prev,
         { id: `ast-${Date.now()}`, role: 'assistant', text: reply, timestamp: new Date().toISOString() },

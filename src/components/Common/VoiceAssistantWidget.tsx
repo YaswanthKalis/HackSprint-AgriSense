@@ -64,7 +64,7 @@ export const VoiceAssistantWidget: React.FC = () => {
     equipmentListings,
     createBookingRequest,
     setActivePage,
-    simulateNewReading,
+    syncFromSupabase,
     updateFarmLocation,
     pushNotification,
     topCropRecommendations,
@@ -222,17 +222,17 @@ export const VoiceAssistantWidget: React.FC = () => {
         return;
       }
 
-      case 'simulate_sensor': {
-        simulateNewReading(false);
+      case 'sync_sensor': {
+        void syncFromSupabase(false);
         setActivePage('overview');
         addAssistantReply(
           L(lang, {
-            en: 'Generated a new simulated sensor reading and updated Overview.',
-            ta: 'புதிய மாதிரி சென்சார் அளவீடு உருவாக்கப்பட்டு முகப்புப் பக்கத்தில் புதுப்பிக்கப்பட்டது.',
-            hi: 'नई सिम्युलेटेड सेंसर रीडिंग बनाई गई और सारांश पृष्ठ अपडेट किया गया।',
-            te: 'కొత్త సిమ్యులేటెడ్ సెన్సార్ రీడింగ్ రూపొందించబడింది.',
-            kn: 'ಹೊಸ ಸಿಮ್ಯುಲೇಟೆಡ್ ಸೆನ್ಸಾರ್ ರೀಡಿಂಗ್ ರಚಿಸಲಾಗಿದೆ.',
-            ml: 'പുതിയ സിമുലേറ്റഡ് സെൻസർ റീഡിംഗ് സൃഷ്ടിച്ചു.',
+            en: 'Syncing the latest live sensor reading from Supabase and updating Overview.',
+            ta: 'Supabase-இல் இருந்து நேரடி சென்சார் அளவீடு ஒத்திசைக்கப்படுகிறது.',
+            hi: 'Supabase से नवीनतम सेंसर रीडिंग सिंक की जा रही है।',
+            te: 'Supabase నుండి తాజా సెన్సార్ రీడింగ్ సమకాలీకరించబడుతోంది.',
+            kn: 'Supabase ನಿಂದ ಇತ್ತೀಚಿನ ಸೆನ್ಸಾರ್ ರೀಡಿಂಗ್ ಸಿಂಕ್ ಮಾಡಲಾಗುತ್ತಿದೆ.',
+            ml: 'Supabase-ൽ നിന്ന് ഏറ്റവും പുതിയ സെൻസർ റീഡിംഗ് സിങ്ക് ചെയ്യുന്നു.',
           }),
           'success'
         );

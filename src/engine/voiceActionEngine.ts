@@ -2,7 +2,7 @@ import { EquipmentCategory, Language } from '../types/agrisense';
 
 export type VoiceIntentType =
   | 'show_soil'
-  | 'simulate_sensor'
+  | 'sync_sensor'
   | 'show_crops'
   | 'check_prices'
   | 'show_weather'
@@ -115,11 +115,11 @@ export function parseVoiceIntent(rawText: string): ParsedVoiceIntent {
     return { type: 'generate_report', rawText: text };
   }
 
-  // Simulate sensor reading
+  // Sync live sensor reading from Supabase
   if (
-    /(simulate|new reading|refresh sensor|மாதிரி சென்சார்|புதிய அளவீடு|सिमुलेट|సిమ్యులేట్|ಸಿಮ್ಯುಲೇಟ್|സിമുലേറ്റ്)/.test(lower)
+    /(sync sensor|refresh sensor|new reading|update sensor|புதிய அளவீடு)/.test(lower)
   ) {
-    return { type: 'simulate_sensor', rawText: text };
+    return { type: 'sync_sensor', rawText: text };
   }
 
   // Show soil readings

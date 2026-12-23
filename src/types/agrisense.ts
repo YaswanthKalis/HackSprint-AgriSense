@@ -23,16 +23,15 @@ export type SoilType =
   | 'Sandy Loam'
   | 'Laterite Loam';
 
-export type ReadingSource = 'MANUAL' | 'SIMULATED' | 'HARDWARE_ESP32' | 'OCR_EXTRACTED';
+export type ReadingSource = 'MANUAL' | 'HARDWARE_ESP32' | 'OCR_EXTRACTED';
 
 export interface SimulationLogRecord {
   id?: string;
   farm_id: string;
   event_type:
-    | 'SENSOR_TICK'
-    | 'AUTO_STREAM_TICK'
     | 'MANUAL_ENTRY'
     | 'HARDWARE_READING'
+    | 'SUPABASE_SYNC'
     | 'YIELD_SIMULATION'
     | 'SOIL_OCR'
     | 'DISEASE_SCREEN'
@@ -53,8 +52,8 @@ export interface Farm {
   soil_type: SoilType;
   primary_crops: string[];
   device_id: string;
-  sensor_mode: 'MANUAL_ONLY' | 'SIMULATION' | 'LIVE_HARDWARE';
-  connection_status: 'MANUAL_READY' | 'SIMULATED_CONNECTED' | 'LIVE_CONNECTED' | 'AWAITING_HARDWARE';
+  sensor_mode: 'MANUAL_ONLY' | 'LIVE_HARDWARE';
+  connection_status: 'MANUAL_READY' | 'LIVE_CONNECTED' | 'AWAITING_HARDWARE';
 }
 
 export interface SensorReading {

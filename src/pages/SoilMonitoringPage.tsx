@@ -15,8 +15,6 @@ import {
   CheckCircle2,
   Code2,
   Cpu,
-  Pause,
-  Play,
   RefreshCw,
   Save,
   SlidersHorizontal,
@@ -37,11 +35,12 @@ export const SoilMonitoringPage: React.FC = () => {
     sensorHistory30d,
     saveManualReading,
     clearCurrentReading,
-    simulateNewReading,
-    autoSimEnabled,
-    toggleAutoSim,
-    autoSimIntervalSec,
-    setAutoSimIntervalSec,
+    supabaseStatus,
+    supabaseConfig,
+    lastSupabaseSyncAt,
+    syncFromSupabase,
+    setActivePage,
+    setSettingsTargetTab,
     preferences,
   } = useAgriSense();
 
@@ -210,7 +209,7 @@ export const SoilMonitoringPage: React.FC = () => {
             Soil Parameters &amp; Sensor Input
           </h2>
           <p className="text-xs text-[#778477] dark:text-[#96A596] mt-1">
-            Enter NPK &amp; Soil Moisture manually (no physical sensor required), scan a Soil Health Card, or stream simulated/hardware sensor readings.
+            Enter NPK &amp; Soil Moisture manually, scan a Soil Health Card, or sync live readings from your Mokxi / ESP32 Supabase sensor.
           </p>
         </div>
 
@@ -237,12 +236,12 @@ export const SoilMonitoringPage: React.FC = () => {
             }`}
           >
             <Cpu className="w-3.5 h-3.5" />
-            <span>Sensor &amp; Simulation</span>
+            <span>Live Sensor (Supabase)</span>
           </button>
         </div>
       </section>
 
-      {/* Input Panel: Manual OR Sensor/Simulation */}
+      {/* Input Panel: Manual OR Live Sensor (Supabase / Hardware) */}
       {inputMode === 'manual' ? (
         <form onSubmit={handleManualSubmit} className="agri-card p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E2E6DC] dark:border-[#26332A]">
@@ -357,47 +356,43 @@ export const SoilMonitoringPage: React.FC = () => {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3 border-b border-[#E2E6DC] dark:border-[#26332A]">
             <div>
               <h3 className="font-display font-semibold text-base text-[#27332A] dark:text-[#F0F4F0]">
-                Simulated &amp; Hardware Sensor Control ({activeFarm.device_id})
+                Live Sensor Sync — Supabase &amp; Hardware ({activeFarm.device_id})
               </h3>
               <p className="text-xs text-[#778477] dark:text-[#96A596] mt-0.5">
-                Simulated readings are dynamically generated and clearly labeled as Simulated — never presented as physical sensor measurements.
+                {supabaseStatus === 'connected'
+                  ? `Connected to Supabase table "${supabaseConfig.sensorTable}". Readings from Mokxi / ESP32 sync automatically in real time.`
+                  : 'Connect your Supabase project in Settings to receive live readings from Mokxi / ESP32 and store all farm data.'}
               </p>
+              {lastSupabaseSyncAt && (
+                <p className="text-[11px] font-mono text-[#667568] mt-1">
+                  Last synced: {new Date(lastSupabaseSyncAt).toLocaleTimeString()}
+                </p>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-              <select
-                value={autoSimIntervalSec}
-                onChange={(e) => setAutoSimIntervalSec(Number(e.target.value))}
-                aria-label="Simulation interval"
-                className="px-2.5 py-2 text-xs font-semibold bg-[#F7F8F3] dark:bg-[#1B251E] border border-[#E2E6DC] dark:border-[#2A382E] rounded-lg"
-              >
-                <option value={3}>Every 3s</option>
-                <option value={6}>Every 6s</option>
-                <option value={10}>Every 10s</option>
-                <option value={20}>Every 20s</option>
-              </select>
-
-              <button
-                type="button"
-                onClick={() => simulateNewReading(false)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-[#E2E6DC] dark:border-[#2A382E] bg-[#F7F8F3] dark:bg-[#1B251E] hover:border-[#1E5231]"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Generate 1 Reading</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={toggleAutoSim}
-                className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg ${
-                  autoSimEnabled
-                    ? 'bg-[#D99026] text-[#1D1302]'
-                    : 'bg-[#1E5231] text-white'
-                }`}
-              >
-                {autoSimEnabled ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                <span>{autoSimEnabled ? 'Pause Auto-Stream' : 'Start Auto-Stream'}</span>
-              </button>
+              {supabaseStatus === 'connected' ? (
+                <button
+                  type="button"
+                  onClick={() => void syncFromSupabase(false)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#1E5231] text-white hover:bg-[#174026]"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Sync Now</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsTargetTab('sensors');
+                    setActivePage('settings');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#1E5231] text-white hover:bg-[#174026]"
+                >
+                  <Wifi className="w-3.5 h-3.5" />
+                  <span>Configure Supabase</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -462,7 +457,7 @@ export const SoilMonitoringPage: React.FC = () => {
               {copy.sensorTrendTitle}
             </h3>
             <p className="text-xs text-[#778477] dark:text-[#96A596] mt-0.5">
-              {sourceMeta ? `${sourceMeta.label} · ${copy.soilBarsSub}` : 'Record or simulate readings to view trends'}
+              {sourceMeta ? `${sourceMeta.label} · ${copy.soilBarsSub}` : 'Record or sync sensor readings to view trends'}
             </p>
           </div>
 
