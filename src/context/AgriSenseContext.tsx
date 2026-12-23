@@ -217,12 +217,23 @@ interface AgriSenseContextValue {
 }
 
 const STORAGE_KEY = 'agrisense_app_state_v3';
+const TAB_SESSION_KEY = 'agrisense_tab_session_v1';
 
 const AgriSenseContext = createContext<AgriSenseContextValue | null>(null);
 
 function loadPersistedState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function loadTabSession() {
+  try {
+    const raw = sessionStorage.getItem(TAB_SESSION_KEY);
     if (!raw) return null;
     return JSON.parse(raw);
   } catch {
@@ -248,19 +259,26 @@ function sanitizeDistrict(location: string): string {
 
 export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const persisted = useMemo(() => loadPersistedState(), []);
+  const tabSession = useMemo(() => loadTabSession(), []);
 
-  // Always start at Login/Onboarding on a fresh open so each session starts as a new user
-  const [session, setSession] = useState<UserSession | null>(null);
+  // Keep user logged in across page refreshes (sessionStorage), while new tabs/visits start fresh
+  const [session, setSession] = useState<UserSession | null>(tabSession?.session ?? null);
   const [activePage, setActivePageRaw] = useState<NavPage>('overview');
   const [settingsTargetTab, setSettingsTargetTab] = useState<'profile' | 'sensors' | 'preferences'>('profile');
   const [seenNavBadges, setSeenNavBadges] = useState<Record<string, boolean>>(
     persisted?.seenNavBadges ?? {}
   );
-  const [farms, setFarms] = useState<Farm[]>(DEFAULT_FARMS);
-  const [activeFarmId, setActiveFarmId] = useState<string>(DEFAULT_FARMS[0].farm_id);
-  // Start with NULL reading until user manually enters values, applies OCR, or changes hardware Sensor Node ID
-  const [readingsByFarm, setReadingsByFarm] = useState<Record<string, SensorReading | null>>({});
-  const [extra24hPoints, setExtra24hPoints] = useState<Record<string, SensorHistoryPoint[]>>({});
+  const [farms, setFarms] = useState<Farm[]>(tabSession?.farms ?? DEFAULT_FARMS);
+  const [activeFarmId, setActiveFarmId] = useState<string>(
+    tabSession?.activeFarmId ?? DEFAULT_FARMS[0].farm_id
+  );
+  // Start with NULL reading until user manually enters values, applies OCR, or new sensor data arrives
+  const [readingsByFarm, setReadingsByFarm] = useState<Record<string, SensorReading | null>>(
+    tabSession?.readingsByFarm ?? {}
+  );
+  const [extra24hPoints, setExtra24hPoints] = useState<Record<string, SensorHistoryPoint[]>>(
+    tabSession?.extra24hPoints ?? {}
+  );
   const [savedRecommendations, setSavedRecommendations] = useState<CropRecommendation[]>(
     persisted?.savedRecommendations ?? []
   );
@@ -368,6 +386,28 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       })
       .catch(() => {});
   }, []);
+
+  // Persist active tab session in sessionStorage so page refresh keeps user logged in
+  useEffect(() => {
+    try {
+      if (!session) {
+        sessionStorage.removeItem(TAB_SESSION_KEY);
+      } else {
+        sessionStorage.setItem(
+          TAB_SESSION_KEY,
+          JSON.stringify({
+            session,
+            farms,
+            activeFarmId,
+            readingsByFarm,
+            extra24hPoints,
+          })
+        );
+      }
+    } catch {
+      // Ignore quota errors
+    }
+  }, [session, farms, activeFarmId, readingsByFarm, extra24hPoints]);
 
   // Persist app state cleanly
   useEffect(() => {
