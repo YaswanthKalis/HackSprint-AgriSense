@@ -249,48 +249,18 @@ function sanitizeDistrict(location: string): string {
 export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const persisted = useMemo(() => loadPersistedState(), []);
 
-  const [session, setSession] = useState<UserSession | null>(persisted?.session ?? null);
+  // Always start at Login/Onboarding on a fresh open so each session starts as a new user
+  const [session, setSession] = useState<UserSession | null>(null);
   const [activePage, setActivePageRaw] = useState<NavPage>('overview');
   const [settingsTargetTab, setSettingsTargetTab] = useState<'profile' | 'sensors' | 'preferences'>('profile');
   const [seenNavBadges, setSeenNavBadges] = useState<Record<string, boolean>>(
     persisted?.seenNavBadges ?? {}
   );
-  const [farms, setFarms] = useState<Farm[]>(() => {
-    const loaded: Farm[] = persisted?.farms ?? DEFAULT_FARMS;
-    return loaded.map((f: any) => ({
-      ...f,
-      sensor_mode: f.sensor_mode === 'LIVE_HARDWARE' ? 'LIVE_HARDWARE' : 'MANUAL_ONLY',
-      connection_status:
-        f.connection_status === 'LIVE_CONNECTED' || f.connection_status === 'AWAITING_HARDWARE'
-          ? f.connection_status
-          : 'MANUAL_READY',
-    }));
-  });
-  const [activeFarmId, setActiveFarmId] = useState<string>(
-    persisted?.activeFarmId ?? DEFAULT_FARMS[0].farm_id
-  );
-  // Start with NULL reading until user manually enters values, applies OCR, or receives sensor data from Supabase
-  const [readingsByFarm, setReadingsByFarm] = useState<Record<string, SensorReading | null>>(() => {
-    const loaded = persisted?.readingsByFarm ?? {};
-    const cleaned: Record<string, SensorReading | null> = {};
-    for (const [k, v] of Object.entries(loaded)) {
-      const r = v as SensorReading | null;
-      if (r && (r.source as string) !== 'SIMULATED') {
-        cleaned[k] = r;
-      }
-    }
-    return cleaned;
-  });
-  const [extra24hPoints, setExtra24hPoints] = useState<Record<string, SensorHistoryPoint[]>>(() => {
-    const loaded = persisted?.extra24hPoints ?? {};
-    const cleaned: Record<string, SensorHistoryPoint[]> = {};
-    for (const [k, arr] of Object.entries(loaded)) {
-      if (Array.isArray(arr)) {
-        cleaned[k] = (arr as SensorHistoryPoint[]).filter((pt) => (pt.source as string) !== 'SIMULATED');
-      }
-    }
-    return cleaned;
-  });
+  const [farms, setFarms] = useState<Farm[]>(DEFAULT_FARMS);
+  const [activeFarmId, setActiveFarmId] = useState<string>(DEFAULT_FARMS[0].farm_id);
+  // Start with NULL reading until user manually enters values, applies OCR, or changes hardware Sensor Node ID
+  const [readingsByFarm, setReadingsByFarm] = useState<Record<string, SensorReading | null>>({});
+  const [extra24hPoints, setExtra24hPoints] = useState<Record<string, SensorHistoryPoint[]>>({});
   const [savedRecommendations, setSavedRecommendations] = useState<CropRecommendation[]>(
     persisted?.savedRecommendations ?? []
   );
@@ -405,12 +375,7 @@ export const AgriSenseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify({
-          session,
           seenNavBadges,
-          farms,
-          activeFarmId,
-          readingsByFarm,
-          extra24hPoints,
           savedRecommendations,
           farmerMarketPrices,
           activities: activities.slice(0, 30),
