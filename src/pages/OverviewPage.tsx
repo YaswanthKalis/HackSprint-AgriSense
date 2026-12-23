@@ -319,10 +319,10 @@ export const OverviewPage: React.FC = () => {
                 {m.value}{' '}
                 {m.unit && <span className="text-xs font-normal text-[#778477]">{m.unit}</span>}
               </div>
-              <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+              <div className="mt-2.5 flex flex-col items-start gap-1.5 text-xs">
                 <span className={`font-semibold ${m.statusCls}`}>{m.status}</span>
                 {readingSourceMeta && (
-                  <span className={`px-2 py-0.5 text-[10px] font-semibold rounded-full border ${sourceBadgeClass}`}>
+                  <span className={`inline-flex items-center px-2 py-0.5 text-[10px] font-semibold rounded-md border leading-snug ${sourceBadgeClass}`}>
                     {lang === 'ta' ? readingSourceMeta.label_ta : readingSourceMeta.label}
                   </span>
                 )}
