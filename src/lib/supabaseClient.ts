@@ -17,24 +17,31 @@ export interface SupabaseConfig {
 }
 
 const SUPABASE_CONFIG_KEY = 'agrisense_supabase_config_v1';
+const DEFAULT_SUPABASE_URL = 'https://cvvvvjmsuowgpxufmiub.supabase.co';
+const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_RA2zYpdXkMdnHBT8LitoBQ__BjeXR0X';
+const DEFAULT_SUPABASE_SENSOR_TABLE = 'soil_readings';
 
 let cachedClient: SupabaseClient | null = null;
 let cachedSignature = '';
 
 export function getDefaultSupabaseConfig(): SupabaseConfig {
-  const envUrl = (import.meta.env?.VITE_SUPABASE_URL as string | undefined)?.trim() || '';
-  const envKey = (import.meta.env?.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() || '';
+  const envUrl =
+    (import.meta.env?.VITE_SUPABASE_URL as string | undefined)?.trim() || DEFAULT_SUPABASE_URL;
+  const envKey =
+    (import.meta.env?.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() ||
+    DEFAULT_SUPABASE_ANON_KEY;
   const envTable =
-    (import.meta.env?.VITE_SUPABASE_SENSOR_TABLE as string | undefined)?.trim() || 'soil_readings';
+    (import.meta.env?.VITE_SUPABASE_SENSOR_TABLE as string | undefined)?.trim() ||
+    DEFAULT_SUPABASE_SENSOR_TABLE;
 
   try {
     const raw = localStorage.getItem(SUPABASE_CONFIG_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<SupabaseConfig>;
       return {
-        url: (parsed.url ?? envUrl).trim(),
-        anonKey: (parsed.anonKey ?? envKey).trim(),
-        sensorTable: (parsed.sensorTable ?? envTable).trim() || 'soil_readings',
+        url: parsed.url?.trim() || envUrl,
+        anonKey: parsed.anonKey?.trim() || envKey,
+        sensorTable: parsed.sensorTable?.trim() || envTable,
       };
     }
   } catch {
