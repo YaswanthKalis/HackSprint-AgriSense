@@ -35,12 +35,12 @@ The platform aims to transform fragmented agricultural data into understandable 
 - **Computer Vision:** Pretrained models and lightweight CNN architectures
 - **Database (Proposed):** PostgreSQL
 - **Data Processing:** OCR for extracting information from soil-test reports
-- **External Data Sources:** Weather APIs, agricultural market data, and government information sources
+- **External Data Sources:** Weather APIs, agricultural market data, and government information sources 
 
 ## Tools Used
 
 - Visual Studio Code
-- Google AI Studio
+- Anti-Gravity
 - Git and GitHub
 - Vercel
 - Web Browser
